@@ -5,7 +5,7 @@ export const UserContext = createContext<{ user: User | null; ready: boolean }>(
 export const useUser = () => useContext(UserContext);
 export const message = (e: unknown) => (e instanceof Error ? e.message : 'Beklenmeyen bir hata oluştu.');
 
-/** Veriyi yükler; veritabanında değişiklik olunca ve sekmeye dönünce kendiliğinden yeniler. */
+/** Loads data and refreshes it when the database changes or the user returns to the tab. */
 export function useLive<T>(load: () => Promise<T>, deps: unknown[]) {
   const [data, setData] = useState<T | undefined>();
   const [error, setError] = useState('');
@@ -27,7 +27,7 @@ export function useLive<T>(load: () => Promise<T>, deps: unknown[]) {
   return { data, error, reload };
 }
 
-/** Kaydetme düğmeleri için: çift tıklamayı önler, hatayı gösterir. */
+/** For save buttons: prevents double clicks and keeps the error message. */
 export function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');

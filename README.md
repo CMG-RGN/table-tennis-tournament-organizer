@@ -1,23 +1,36 @@
-# Masa Tenisi Turnuva Planlayıcı
+# Table Tennis Tournament Organizer
+
+A tournament planner for table tennis clubs. The website itself is in Turkish; everything else in this repository is in English.
 
 Site: https://cmg-rgn.github.io/table-tennis-tournament-organizer/
 
-React + TypeScript + Vite, Supabase (veritabanı, giriş, canlı güncelleme), GitHub Pages.
+Built with React, TypeScript and Vite. Supabase provides the database, login and live updates. GitHub Pages hosts it.
 
-| Komut | Ne yapar |
+## Commands
+| Command | What it does |
 |---|---|
-| `npm install` | Bağımlılıkları kurar |
-| `npm run dev` | Siteyi bilgisayarda açar |
-| `npm test` | Turnuva kurallarını test eder |
-| `npm run build` | Yayın sürümünü üretir |
+| `npm install` | Installs dependencies |
+| `npm run dev` | Runs the site locally |
+| `npm test` | Tests the tournament rules |
+| `npm run build` | Type-checks and builds for production |
 
-- `src/config.ts`: Supabase adresi ve publishable key. Boşsa site deneme modunda açılır.
-- `supabase/kurulum.sql`: veritabanı. SQL Editor'da bir kez çalıştırılır.
-- `supabase/guncelleme-2.sql`: eski kurulumu bu sürüme taşır. Bir kez çalıştırılır, veriler korunur.
-- `src/lib/`: kurallar. `rating.ts` USATT puanı, `standings.ts` eşitlik bozma, `groups.ts` S düzeni, `schedule.ts` tur sırası ve masalar, `bracket.ts` eleme yerleşimi, `model.ts` hepsini birleştirir.
+Every push to `main` is tested and deployed by GitHub Actions.
 
-Veritabanında yalnızca katılımcılar ve girilen skorlar durur. Sıralama, eleme tabloları ve masa programı her seferinde bunlardan hesaplanır.
+## Where things are
+| Path | Contents |
+|---|---|
+| `src/config.ts` | Supabase URL and publishable key. If empty, the site runs in demo mode. |
+| `supabase/setup.sql` | Database for a new Supabase project. Run once in the SQL Editor. |
+| `supabase/update.sql` | Upgrades an existing database and keeps its data. |
+| `src/lib/rating.ts` | USATT ratings |
+| `src/lib/groups.ts` | Snake seeding into groups |
+| `src/lib/standings.ts` | Rankings and tie-breaks |
+| `src/lib/schedule.ts` | Round order and tables for round robins |
+| `src/lib/bracket.ts` | Knockout seeding |
+| `src/lib/model.ts` | Builds the whole tournament from entries and scores |
 
-## Yeni skor görevlisi eklemek
-1. Supabase > Authentication > Users > Add user (Auto Confirm açık).
-2. SQL Editor: `insert into public.yetkililer (email) values ('kisi@example.com');` (küçük harfle)
+Only players, entries and scores are stored. Standings, brackets and the table plan are always computed from them.
+
+## Adding a scorekeeper
+1. Supabase > Authentication > Users > Add user, with auto-confirm on.
+2. In the SQL Editor: `insert into public.editors (email) values ('person@example.com');` (lowercase)

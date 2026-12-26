@@ -2,20 +2,20 @@ import { letter } from './groups';
 
 export interface Seed { group: number; place: number; label: string }
 
-/** 8'li tabloda 1-8, 4-5, 2-7, 3-6 yerleşimi */
+/** For 8 players: 1-8, 4-5, 2-7, 3-6 */
 export function seedOrder(size: number): number[] {
   let o = [1];
   while (o.length < size) o = o.flatMap((s) => [s, o.length * 2 + 1 - s]);
   return o;
 }
 
-/** İki yerin karşılaşacağı tur (0 = ilk tur). */
+/** Round in which two positions would meet (0 = first round). */
 const meet = (a: number, b: number) => { let r = -1; while (a !== b) { a >>= 1; b >>= 1; r++; } return r; };
 
 /**
- * Oyuncuları tabloya yerleştirir. places: [1,2] ana tablo, [3,4,5] teselli.
- * İyi dereceler üstte seribaşı olur ve gerekirse ilk turu maçsız geçer.
- * Aynı gruptan gelenler olabildiğince geç (ana tabloda ancak finalde) karşılaşır.
+ * Places players in a bracket. places: [1,2] for the main bracket, [3,4,5] for consolation.
+ * Better group finishes are seeded higher and get the byes. Players from the same group
+ * meet as late as possible (in the main bracket only in the final).
  */
 export function placeSeeds(groupSizes: number[], places: number[]): (Seed | null)[] {
   const seeds: Seed[] = places.flatMap((place) =>
@@ -23,8 +23,8 @@ export function placeSeeds(groupSizes: number[], places: number[]): (Seed | null
   let size = 2;
   while (size < seeds.length) size *= 2;
   const order = seedOrder(size);
-  const pos = seeds.map((_, i) => order.indexOf(i + 1)); // i. sıradaki yerin tablodaki konumu
-  const at = seeds.map((_, i) => i);                     // yer i'de hangi oyuncu var
+  const pos = seeds.map((_, i) => order.indexOf(i + 1)); // bracket position of seed i
+  const at = seeds.map((_, i) => i);                     // which player holds seed i
   const rounds = Math.log2(size);
   const cost = () => {
     let c = 0;

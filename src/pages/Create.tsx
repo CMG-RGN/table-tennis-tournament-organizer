@@ -3,29 +3,31 @@ import { useNavigate } from 'react-router-dom';
 import { store } from '../data/store';
 import { useAction, useLive } from '../hooks';
 import { groupOptions, letter, snakeGroup } from '../lib/groups';
+import { formatDate, isDate, today } from '../lib/dates';
+import { matches } from '../lib/search';
 import type { TType } from '../lib/types';
 import { Alert, Loading, NewPlayer } from '../components/ui';
 
 export default function Create() {
   const { data, error } = useLive(() => store.players(), []);
   const [sel, setSel] = useState<Set<string>>(new Set()), [q, setQ] = useState('');
-  const [name, setName] = useState(''), [tables, setTables] = useState(2), [type, setType] = useState<TType>('grup');
+  const [name, setName] = useState(''), [date, setDate] = useState(today), [tables, setTables] = useState(2), [type, setType] = useState<TType>('groups');
   const [count, setCount] = useState(0), [third, setThird] = useState(false), [thirdCons, setThirdCons] = useState(false);
   const a = useAction(), go = useNavigate();
   if (!data) return <Loading error={error} />;
-  const low = (s: string) => s.toLocaleLowerCase('tr');
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const picked = data.filter((p) => sel.has(p.id)).sort((x, y) => y.rating - x.rating || x.name.localeCompare(y.name, 'tr'));
   const n = picked.length, options = groupOptions(n), chosen = options.find((o) => o.count === count) ?? options.at(-1);
-  const consOk = !!chosen && n - 2 * chosen.count >= 4; // tesellide yarı finalde 4 oyuncu olmalı
+  const consOk = !!chosen && n - 2 * chosen.count >= 4; // consolation needs 4 players for semi-finals
   const create = () => a.run(async () => {
     if (!name.trim()) throw new Error('Turnuva adını yazın.');
-    if (type === 'grup' && !chosen) throw new Error('Gruplu turnuva için en az 6 oyuncu seçin.');
+    if (!isDate(date)) throw new Error('Geçerli bir turnuva tarihi seçin.');
+    if (type === 'groups' && !chosen) throw new Error('Gruplu turnuva için en az 6 oyuncu seçin.');
     if (n < 2) throw new Error('En az 2 oyuncu seçin.');
     const id = await store.createTournament(
-      { name: name.trim(), type, tables, third_place: type === 'grup' && third, third_place_cons: type === 'grup' && thirdCons && consOk, status: type === 'grup' ? 'taslak' : 'aktif' },
-      picked.map((p, i) => ({ player_id: p.id, rating_seed: p.rating, group_no: type === 'grup' ? snakeGroup(i, chosen!.count) : null })));
-    go(`/turnuva/${id}/${type === 'grup' ? 'gruplar' : 'yapi'}`);
+      { name: name.trim(), type, tables, played_on: date, third_place: type === 'groups' && third, third_place_cons: type === 'groups' && thirdCons && consOk, status: type === 'groups' ? 'draft' : 'active' },
+      picked.map((p, i) => ({ player_id: p.id, rating_seed: p.rating, group_no: type === 'groups' ? snakeGroup(i, chosen!.count) : null })));
+    go(`/turnuva/${id}/${type === 'groups' ? 'gruplar' : 'yapi'}`);
   });
   return (
     <>
@@ -34,7 +36,7 @@ export default function Create() {
         <section className="card" style={{ flex: '1 1 300px' }}>
           <h2>Kayıtlı oyuncular</h2>
           <input type="search" aria-label="Oyuncu ara" placeholder="Oyuncu ara" value={q} onChange={(e) => setQ(e.target.value)} />
-          <div className="picker">{data.filter((p) => low(p.name).includes(low(q))).map((p) => (
+          <div className="picker">{data.filter((p) => matches(p.name, q)).map((p) => (
             <label key={p.id}><input type="checkbox" checked={sel.has(p.id)} onChange={() => toggle(p.id)} /><span className="who">{p.name}</span><span className="muted">{p.rating}</span></label>))}
             {!data.length && <p className="muted" style={{ padding: 12 }}>Henüz kayıtlı oyuncu yok. Aşağıdan ekleyin.</p>}</div>
           <h3>Yeni oyuncu kaydet</h3>
@@ -48,14 +50,15 @@ export default function Create() {
         </section>
         <section className="card" style={{ flex: '1.35 1 360px' }}>
           <label>Turnuva adı<input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} /></label>
+          <label>Tarih<input type="date" value={date} min="2000-01-01" max="2100-12-31" onChange={(e) => setDate(e.target.value)} />{isDate(date) && <span className="muted hint">{formatDate(date)}</span>}</label>
           <div className="field"><b id="masa-l">Masa sayısı</b><div className="stepper">
             <button aria-label="Masa azalt" onClick={() => setTables(Math.max(1, tables - 1))}>−</button><output aria-labelledby="masa-l">{tables}</output><button aria-label="Masa artır" onClick={() => setTables(Math.min(50, tables + 1))}>+</button></div></div>
           <fieldset><legend>Turnuva türü</legend>
-            <label className={'choice' + (type === 'herkes' ? ' on' : '')}><input type="radio" name="tur" checked={type === 'herkes'} onChange={() => setType('herkes')} /><span><b>Herkes herkesle</b>Her oyuncu diğerleriyle bir maç yapar. Toplam {(n * (n - 1)) / 2} maç.</span></label>
-            <label className={'choice' + (type === 'grup' ? ' on' : '')}><input type="radio" name="tur" checked={type === 'grup'} onChange={() => setType('grup')} /><span><b>Gruplu turnuva</b>Önce grup maçları, ardından ana tablo ve teselli elemeleri.</span></label>
+            <label className={'choice' + (type === 'round_robin' ? ' on' : '')}><input type="radio" name="type" checked={type === 'round_robin'} onChange={() => setType('round_robin')} /><span><b>Herkes herkesle</b>Her oyuncu diğerleriyle bir maç yapar. Toplam {(n * (n - 1)) / 2} maç.</span></label>
+            <label className={'choice' + (type === 'groups' ? ' on' : '')}><input type="radio" name="type" checked={type === 'groups'} onChange={() => setType('groups')} /><span><b>Gruplu turnuva</b>Önce grup maçları, ardından ana tablo ve teselli elemeleri.</span></label>
           </fieldset>
-          {type === 'herkes' && n > 1 && tables > Math.floor(n / 2) && <p className="note">Aynı anda en fazla {Math.floor(n / 2)} maç oynanabilir, {tables - Math.floor(n / 2)} masa boş kalır.</p>}
-          {type === 'grup' && <>
+          {type === 'round_robin' && n > 1 && tables > Math.floor(n / 2) && <p className="note">Aynı anda en fazla {Math.floor(n / 2)} maç oynanabilir, {tables - Math.floor(n / 2)} masa boş kalır.</p>}
+          {type === 'groups' && <>
             <div className="field"><b>Grup dağılımı</b>
               <span className="muted">{chosen ? 'Oyuncular puan sırasına göre S düzeninde dağıtılır.' : 'Gruplu turnuva için en az 6 oyuncu seçin.'}</span>
               <div className="options">{options.map((o) => (
@@ -71,7 +74,7 @@ export default function Create() {
               <span className="muted">Bu seçimler turnuva sırasında değiştirilebilir.</span></fieldset>
           </>}
           <Alert>{a.error}</Alert>
-          <button className="primary big" disabled={a.busy} onClick={create}>{type === 'grup' ? 'Grupları oluştur' : 'Turnuvayı başlat'}</button>
+          <button className="primary big" disabled={a.busy} onClick={create}>{type === 'groups' ? 'Grupları oluştur' : 'Turnuvayı başlat'}</button>
         </section>
       </div>
     </>

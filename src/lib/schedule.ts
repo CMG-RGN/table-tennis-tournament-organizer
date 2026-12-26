@@ -4,10 +4,10 @@ export interface Slot { row: number; table: number }
 const cache = new Map<string, Slot[][]>();
 
 /**
- * Herkes herkesle turnuvada masa planı. Turlar kesinlikle sırayla oynanır:
- * bir turun bütün maçları masalara yazılmadan sonraki turdan maç yazılmaz.
- * Turun son maçları bütün masaları doldurmuyorsa boş masaya bir sonraki turdan,
- * o anda oynamayan oyuncuların maçı yazılır. Sonuç: [tur][maç] → sıra ve masa.
+ * Table plan for a round robin. Rounds are strictly in order: no match of the next round
+ * is planned until every match of the current round has a table. When the last matches of
+ * a round do not fill all tables, a free table takes a match from the next round whose
+ * players are not playing at that moment. Result: [round][match] -> row and table.
  */
 export function planTours(n: number, tables: number): Slot[][] {
   const id = `${n}/${tables}`, hit = cache.get(id);
@@ -17,7 +17,7 @@ export function planTours(n: number, tables: number): Slot[][] {
   let seed = 1;
   const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
   let best: Slot[][] = [], bestCost = Infinity;
-  // Tur içindeki maç sırasını değiştirerek en az boş masa ve en az üst üste maç veren planı arar.
+  // Shuffles matches within rounds to find the plan with the fewest idle tables and back-to-back matches.
   const tries = tables >= Math.floor(n / 2) ? 1 : Math.min(200, Math.floor(60000 / total) + 1);
   for (let k = 0; k < tries; k++) {
     const todo = rounds.map((r) => {

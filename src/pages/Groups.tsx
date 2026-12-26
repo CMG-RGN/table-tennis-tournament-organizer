@@ -11,7 +11,7 @@ import { Alert } from '../components/ui';
 export default function Groups({ b, model, editor, reload }: { b: Bundle; model: Model; editor: boolean; reload: () => Promise<void> }) {
   const t = b.tournament, a = useAction(), go = useNavigate();
   const [drag, setDrag] = useState<string | null>(null);
-  const can = editor && !b.scores.length && t.status !== 'bitti';
+  const can = editor && !b.scores.length && t.status !== 'finished';
   const count = model.groups.length;
   const change = (f: () => Promise<void>) => a.run(async () => { await f(); await reload(); });
   const entry = (id: string) => model.seeds.find((e) => e.player_id === id)!;
@@ -42,8 +42,8 @@ export default function Groups({ b, model, editor, reload }: { b: Bundle; model:
       <h2 className="gap">Masa ataması</h2>
       <div className="scroll"><table><thead><tr><th>Masa</th><th>Gruplar</th><th className="r">Toplam maç</th></tr></thead><tbody>{Array.from({ length: t.tables }, (_, i) => { const gs = model.groups.filter((g) => g.table === i).sort((x, y) => (x.matches[0]?.row ?? 0) - (y.matches[0]?.row ?? 0)); return (
         <tr key={i}><th scope="row">Masa {i + 1}</th><td>{gs.map((g) => `${g.name} (${g.matches.length} maç)`).join(', sonra ') || 'Grup aşamasında boş'}</td><td className="r">{gs.reduce((s, g) => s + g.matches.length, 0)}</td></tr>); })}</tbody></table></div>
-      {editor && t.status === 'taslak' && <div className="end"><button className="primary big" disabled={bad || a.busy} onClick={async () => { if (await a.run(() => store.updateTournament(t.id, { status: 'aktif' }))) go(`/turnuva/${t.id}/yapi`); }}>Turnuvayı başlat</button></div>}
-      {can && t.status === 'aktif' && <div className="end"><button className="primary big" disabled={bad} onClick={() => go(`/turnuva/${t.id}/yapi`)}>Turnuva yapısına dön</button></div>}
+      {editor && t.status === 'draft' && <div className="end"><button className="primary big" disabled={bad || a.busy} onClick={async () => { if (await a.run(() => store.updateTournament(t.id, { status: 'active' }))) go(`/turnuva/${t.id}/yapi`); }}>Turnuvayı başlat</button></div>}
+      {can && t.status === 'active' && <div className="end"><button className="primary big" disabled={bad} onClick={() => go(`/turnuva/${t.id}/yapi`)}>Turnuva yapısına dön</button></div>}
     </>
   );
 }

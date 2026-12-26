@@ -6,10 +6,10 @@ import type { Bundle } from '../lib/types';
 import { nameOf } from '../components/match';
 import { Alert } from '../components/ui';
 
-/** Herkes herkesle turnuvada ilk skor girilene kadar oyuncu ekleyip çıkarma. */
+/** Round robin: add and remove players until the first score is entered. */
 export default function Participants({ b, model, editor, reload }: { b: Bundle; model: Model; editor: boolean; reload: () => Promise<void> }) {
   const t = b.tournament, a = useAction();
-  const can = editor && !b.scores.length && t.status !== 'bitti';
+  const can = editor && !b.scores.length && t.status !== 'finished';
   const change = (f: () => Promise<void>) => a.run(async () => { await f(); await reload(); });
   const outside = b.players.filter((p) => !model.seedOf.has(p.id)).sort((x, y) => x.name.localeCompare(y.name, 'tr'));
   return (

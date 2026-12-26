@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// './' sayesinde depo adı ne olursa olsun GitHub Pages'te çalışır.
+// './' works on GitHub Pages whatever the repository is called.
 export default defineConfig({ base: './', plugins: [react()] });

@@ -6,6 +6,7 @@ import { UserContext, message } from './hooks';
 import Create from './pages/Create';
 import Home from './pages/Home';
 import Login from './pages/Login';
+import PlayerPage from './pages/Player';
 import Players from './pages/Players';
 import TournamentPage from './pages/Tournament';
 import './style.css';
@@ -25,7 +26,7 @@ function App() {
       {store.demo && <p className="demo">Deneme modu: Supabase bağlı değil, veriler yalnızca bu tarayıcıda saklanır.</p>}
       <main>{error && <p role="alert" className="alert">{error}</p>}
         <Routes>
-          <Route path="/" element={<Home />} /><Route path="/oyuncular" element={<Players />} />
+          <Route path="/" element={<Home />} /><Route path="/oyuncular" element={<Players />} /><Route path="/oyuncular/:id" element={<PlayerPage />} />
           <Route path="/olustur" element={!ready ? null : user?.editor ? <Create /> : <Navigate to="/giris" replace />} />
           <Route path="/giris" element={<Login />} /><Route path="/turnuva/:id/:tab?" element={<TournamentPage />} />
           <Route path="*" element={<><h1>Sayfa bulunamadı</h1><Link to="/">Turnuvalara dön</Link></>} />

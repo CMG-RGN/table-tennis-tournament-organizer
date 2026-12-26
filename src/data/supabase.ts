@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import type { Player, Score, Tournament, Entry } from '../lib/types';
+import type { Player, RatingPoint, Score, Tournament, Entry } from '../lib/types';
 import type { Store } from './store';
 
 type Err = { code?: string; message: string } | null;
@@ -8,23 +8,23 @@ function check(error: Err) {
   if (error.code === '23505') throw new Error('Bu isim zaten kayıtlı. Ayırt edici bir isim yazın.');
   if (error.code === '23503') throw new Error('Turnuvaya katılmış bir oyuncu silinemez.');
   if (error.code === '42501') throw new Error('Bu işlem için yetkiniz yok. Yetkili bir e-postayla giriş yapın.');
-  if (error.code === 'PGRST204' || error.code === 'PGRST202' || error.code === '42703') throw new Error('Veritabanı bu sürüm için güncel değil. supabase/guncelleme-2.sql dosyasını Supabase SQL Editor’da çalıştırın.');
+  if (error.code === 'PGRST204' || error.code === 'PGRST202' || error.code === 'PGRST205' || error.code === '42P01' || error.code === '42703') throw new Error('Veritabanı bu sürüm için güncel değil. supabase/update.sql dosyasını Supabase SQL Editor’da çalıştırın.');
   if (/failed to fetch|network|load failed/i.test(error.message)) throw new Error('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.');
   throw new Error(error.message);
 }
-/** RLS bir güncellemeyi hata vermeden yok sayabilir; hiç satır dönmediyse yetki yoktur. */
+/** RLS can ignore an update without an error; no returned row means no permission. */
 function touched(r: { data: unknown[] | null; error: Err }) {
   check(r.error);
   if (!r.data?.length) throw new Error('Değişiklik kaydedilmedi. Yetkiniz olmayabilir veya kayıt silinmiş olabilir.');
   notify();
 }
-/** Bu sekmenin kendi kayıtları canlı bağlantıyı beklemeden ekrana yansır. */
+/** This tab's own saves show up without waiting for the live connection. */
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((f) => f());
 
 export function supabaseStore(url: string, key: string): Store {
   const db = createClient(url, key);
-  /** API tek istekte en çok 1000 satır döndürür; gerisini sayfa sayfa alır. */
+  /** The API returns at most 1000 rows per request, so this reads page by page. */
   async function all<T>(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: Err }>): Promise<T[]> {
     const out: T[] = [];
     for (let from = 0; ; from += 1000) {
@@ -46,10 +46,11 @@ export function supabaseStore(url: string, key: string): Store {
     },
     async updatePlayer(id, patch) { touched(await db.from('players').update(patch).eq('id', id).select('id')); },
     async deletePlayer(id) { touched(await db.from('players').delete().eq('id', id).select('id')); },
-    tournaments: () => all<Tournament>((a, b) => db.from('tournaments').select('*').order('created_at', { ascending: false }).order('id').range(a, b)),
+    history: (id) => all<RatingPoint>((a, b) => db.from('rating_history').select('*').eq('player_id', id).order('id').range(a, b)),
+    tournaments: () => all<Tournament>((a, b) => db.from('tournaments').select('*').order('played_on', { ascending: false }).order('created_at', { ascending: false }).order('id').range(a, b)),
     async bundle(id) {
       const { data, error } = await db.from('tournaments').select('*').eq('id', id).maybeSingle();
-      if (error?.code === '22P02') return null; // geçersiz bağlantı
+      if (error?.code === '22P02') return null; // malformed link
       check(error);
       if (!data) return null;
       const [entries, scores, ps] = await Promise.all([
@@ -75,16 +76,16 @@ export function supabaseStore(url: string, key: string): Store {
     async deleteScore(id, k) { touched(await db.from('scores').delete().eq('tournament_id', id).eq('match_key', k).select('match_key')); },
     async finish(id, result, scores) {
       const latest = scores.map((s) => s.updated_at!).sort((a, b) => Date.parse(a) - Date.parse(b) || (a < b ? -1 : 1)).at(-1);
-      check((await db.rpc('turnuva_bitir', { p_id: id, p_sonuc: result, p_adet: scores.length, p_son: latest })).error);
+      check((await db.rpc('finish_tournament', { p_id: id, p_result: result, p_count: scores.length, p_latest: latest })).error);
     },
-    async reopen(id) { check((await db.rpc('turnuva_yeniden_ac', { p_id: id })).error); },
+    async reopen(id) { check((await db.rpc('reopen_tournament', { p_id: id })).error); },
     subscribe(cb) {
       let live = false;
       listeners.add(cb);
-      const ch = db.channel('degisiklikler-' + Math.random().toString(36).slice(2))
+      const ch = db.channel('changes-' + Math.random().toString(36).slice(2))
         .on('postgres_changes', { event: '*', schema: 'public' }, cb)
         .subscribe((s) => { const now = s === 'SUBSCRIBED'; if (now && !live) cb(); live = now; });
-      // Canlı bağlantı kurulamazsa 15 saniyede bir kontrol eder.
+      // Without a live connection, check every 15 seconds.
       const poll = window.setInterval(() => { if (!live && !document.hidden) cb(); }, 15000);
       return () => { listeners.delete(cb); clearInterval(poll); void db.removeChannel(ch); };
     },
@@ -92,10 +93,10 @@ export function supabaseStore(url: string, key: string): Store {
       let alive = true;
       const read = async (email?: string) => {
         if (!email) return cb(null);
-        const { data } = await db.rpc('yetkili_mi');
+        const { data } = await db.rpc('is_editor');
         if (alive) cb({ email, editor: data === true });
       };
-      // Olay içinde beklemek istemciyi kilitleyebilir; bu yüzden sonraya bırakılır.
+      // Awaiting inside this event can deadlock the client, so it is deferred.
       const { data } = db.auth.onAuthStateChange((_e, s) => { setTimeout(() => { if (alive) void read(s?.user.email); }, 0); });
       return () => { alive = false; data.subscription.unsubscribe(); };
     },

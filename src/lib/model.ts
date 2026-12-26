@@ -6,7 +6,7 @@ import { THIRD } from './types';
 import type { Bundle, Entry, Id, Match, Player, Ranked, Row, Score, Stage, Tie } from './types';
 
 export interface GroupView { no: number; name: string; ids: Id[]; matches: Match[]; rows: Row[]; ties: Tie[]; done: boolean; table: number }
-export interface BracketView { stage: 'ana' | 'teselli'; rounds: Match[][]; names: string[]; third: Match | null; canThird: boolean; thirdLocked: boolean; ranking: Ranked[] | null }
+export interface BracketView { stage: 'main' | 'consolation'; rounds: Match[][]; names: string[]; third: Match | null; canThird: boolean; thirdLocked: boolean; ranking: Ranked[] | null }
 export interface Model {
   seeds: Entry[]; seedOf: Map<Id, number>; player: Map<Id, Player>;
   groups: GroupView[]; rounds: Match[][]; rows: Row[]; ties: Tie[];
@@ -14,7 +14,7 @@ export interface Model {
   matches: Match[]; grid: (Match | null)[][];
   total: number; played: number; allDone: boolean;
   tieRule: number;
-  problem: string | null;              // doluysa turnuva bu hâliyle oynanamaz
+  problem: string | null;              // if set, the tournament cannot be played like this
 }
 
 export const sortSeeds = (e: Entry[], p: Map<Id, Player>) =>
@@ -27,7 +27,7 @@ export function buildModel({ tournament: t, entries, scores, players }: Bundle):
   const seeds = sortSeeds(entries, player);
   const seedOf = new Map(seeds.map((e, i) => [e.player_id, i + 1]));
   const byKey = new Map(scores.map((s) => [s.match_key, s]));
-  const finished = t.status === 'bitti' ? 'Turnuva bitirildi, skorlar kilitli.' : null;
+  const finished = t.status === 'finished' ? 'Turnuva bitirildi, skorlar kilitli.' : null;
 
   const make = (key: string, stage: Stage, round: number, slot: number, title: string, p1: Id | null, p2: Id | null, l1 = '', l2 = ''): Match => {
     const m: Match = { key, stage, round, slot, title, p1, p2, l1, l2, bye: false, score: null, winner: null, loser: null, locked: finished, table: null, row: null, live: false, next: false };
@@ -39,9 +39,9 @@ export function buildModel({ tournament: t, entries, scores, players }: Bundle):
     matches: [], grid: [], total: 0, played: 0, allDone: false, tieRule: t.tie_rule ?? 2, problem: null,
   };
 
-  if (t.type === 'herkes') {
+  if (t.type === 'round_robin') {
     const ids = seeds.map((e) => e.player_id);
-    model.rounds = circleRounds(ids).map((r, i) => r.map(([a, b], j) => make(pairKey('herkes', a, b), 'herkes', i, j, `${i + 1}. tur`, a, b)));
+    model.rounds = circleRounds(ids).map((r, i) => r.map(([a, b], j) => make(pairKey('round_robin', a, b), 'round_robin', i, j, `${i + 1}. tur`, a, b)));
     model.matches = model.rounds.flat();
     Object.assign(model, standings(ids, model.matches, t.id, t.tie_rule));
     const plan = planTours(ids.length, t.tables);
@@ -52,7 +52,7 @@ export function buildModel({ tournament: t, entries, scores, players }: Bundle):
     for (let no = 0; no < count; no++) {
       const ids = seeds.filter((e) => e.group_no === no).map((e) => e.player_id);
       const name = `${letter(no)} grubu`;
-      const matches = circleRounds(ids).flat().map(([a, b], i) => make(pairKey('grup', a, b), 'grup', no, i, name, a, b));
+      const matches = circleRounds(ids).flat().map(([a, b], i) => make(pairKey('group', a, b), 'group', no, i, name, a, b));
       model.groups.push({ no, name, ids, matches, ...standings(ids, matches, t.id, t.tie_rule), done: matches.length > 0 && matches.every((m) => m.score), table: 0 });
     }
     if (count < 2) model.problem = 'En az 2 grup olmalı.';
@@ -60,14 +60,14 @@ export function buildModel({ tournament: t, entries, scores, players }: Bundle):
     const groupMatches = model.groups.flatMap((g) => g.matches);
     const groupsDone = groupMatches.length > 0 && groupMatches.every((m) => m.score);
     const sizes = model.groups.map((g) => g.ids.length);
-    const build = (stage: 'ana' | 'teselli', places: number[]): BracketView | null => {
+    const build = (stage: 'main' | 'consolation', places: number[]): BracketView | null => {
       const slots = placeSeeds(sizes, places);
       if (slots.filter(Boolean).length < 2) return null;
       const who = (i: number): [Id | null, string] => {
         const s = slots[i];
         return s ? [groupsDone ? model.groups[s.group].rows[s.place - 1].id : null, s.label] : [null, ''];
       };
-      const label = stage === 'ana' ? 'Ana tablo' : 'Teselli';
+      const label = stage === 'main' ? 'Ana tablo' : 'Teselli';
       const rounds: Match[][] = [], names: string[] = [];
       for (let size = slots.length, r = 0; size >= 2; size /= 2, r++) {
         const name = roundName(size); names.push(name);
@@ -88,7 +88,7 @@ export function buildModel({ tournament: t, entries, scores, players }: Bundle):
       let third: Match | null = null;
       const semis = rounds.length >= 2 ? rounds[rounds.length - 2] : [];
       const canThird = semis.length === 2 && semis.every((m) => !m.bye);
-      if (canThird && (stage === 'ana' ? t.third_place : t.third_place_cons ?? t.third_place))
+      if (canThird && (stage === 'main' ? t.third_place : t.third_place_cons ?? t.third_place))
         third = make(`${stage}:${THIRD}:0`, stage, THIRD, 0, `${label}, 3.’lük maçı`, semis[0].loser, semis[1].loser, '1. yarı final mağlubu', '2. yarı final mağlubu');
       rounds.forEach((ms, r) => ms.forEach((m, i) => {
         const next = rounds[r + 1]?.[Math.floor(i / 2)];
@@ -96,11 +96,11 @@ export function buildModel({ tournament: t, entries, scores, players }: Bundle):
       }));
       return { stage, rounds, names, third, canThird, thirdLocked: !!finished || byKey.has(`${stage}:${THIRD}:0`), ranking: rankBracket(rounds, names, third) };
     };
-    model.main = build('ana', [1, 2]);
-    model.cons = build('teselli', [3, 4, 5]);
+    model.main = build('main', [1, 2]);
+    model.cons = build('consolation', [3, 4, 5]);
     const brackets = [model.main, model.cons].filter((b) => b !== null);
     const ko = brackets.flatMap((b) => [...b.rounds.flat(), ...(b.third ? [b.third] : [])]).filter((m) => !m.bye);
-    if (scores.some((s) => s.stage === 'ana' || s.stage === 'teselli'))
+    if (scores.some((s) => s.stage === 'main' || s.stage === 'consolation'))
       groupMatches.forEach((m) => { m.locked ??= 'Bu skor değiştirilemez. Eleme maçları başladı.'; });
     model.matches = [...groupMatches, ...ko];
     planGroups(model.groups, t.tables);
@@ -113,7 +113,7 @@ export function buildModel({ tournament: t, entries, scores, players }: Bundle):
   const rows = Math.max(0, ...model.matches.map((m) => m.row! + 1));
   model.grid = Array.from({ length: rows }, () => Array(t.tables).fill(null));
   model.matches.forEach((m) => { model.grid[m.row!][m.table!] = m; });
-  if (t.status === 'aktif' && !model.problem) markLive(model.grid, t.tables);
+  if (t.status === 'active' && !model.problem) markLive(model.grid, t.tables);
   return model;
 }
 
@@ -126,7 +126,7 @@ function applyScore(m: Match, s?: Score) {
   [m.winner, m.loser] = a > b ? [m.p1, m.p2] : [m.p2, m.p1];
 }
 
-/** 3. şampiyona, 4. ikinciye yenilendir; 3.'lük maçı varsa o maç belirler. Diğer turlar da aynı mantıkla dizilir. */
+/** 3rd lost to the champion, 4th to the runner-up, unless a 3rd place match decides. Earlier rounds follow the same logic. */
 function rankBracket(rounds: Match[][], names: string[], third: Match | null): Ranked[] | null {
   const final = rounds[rounds.length - 1][0];
   if (!final.score || (third && !third.score)) return null;
@@ -143,7 +143,7 @@ function rankBracket(rounds: Match[][], names: string[], third: Match | null): R
 
 const byPlan = (a: Match, b: Match) => a.row! - b.row! || a.table! - b.table!;
 
-/** Her grup tek masada oynar. Büyük gruplar önce; sıradaki grup en az maçı olan masaya yazılır. */
+/** Each group stays on one table. Larger groups first; the next group goes to the table with the fewest matches. */
 export function planGroups(groups: { no: number; matches: Match[]; table: number }[], tables: number) {
   const load = Array<number>(tables).fill(0);
   [...groups].sort((a, b) => b.matches.length - a.matches.length || a.no - b.no).forEach((g) => {
@@ -153,7 +153,7 @@ export function planGroups(groups: { no: number; matches: Match[]; table: number
   });
 }
 
-/** Ana ve teselli tabloları gruplar bitince aynı masalarda birlikte ilerler. */
+/** After the groups, both brackets run side by side on the same tables. */
 function planKnockout(brackets: BracketView[], tables: number, start: number) {
   const list = brackets.flatMap((b) => b.rounds.flatMap((ms, r) => ms.filter((m) => !m.bye).map((m) => ({
     m, left: b.rounds.length - r, deps: r ? [0, 1].map((k) => b.rounds[r - 1][2 * m.slot + k]).filter((c) => !c.bye) : [] }))));
@@ -161,7 +161,7 @@ function planKnockout(brackets: BracketView[], tables: number, start: number) {
   const put = (m: Match, row: number) => { const n = used.get(row) ?? 0; m.row = row; m.table = n; used.set(row, n + 1); };
   for (let row = start; list.some((x) => x.m.row === null); row++) {
     const ready = list.filter((x) => x.m.row === null && x.deps.every((d) => d.row !== null && d.row < row))
-      .sort((a, b) => b.left - a.left || (a.m.stage === b.m.stage ? a.m.slot - b.m.slot : a.m.stage === 'ana' ? -1 : 1));
+      .sort((a, b) => b.left - a.left || (a.m.stage === b.m.stage ? a.m.slot - b.m.slot : a.m.stage === 'main' ? -1 : 1));
     ready.slice(0, tables).forEach((x) => put(x.m, row));
   }
   brackets.forEach((b) => {
@@ -173,19 +173,19 @@ function planKnockout(brackets: BracketView[], tables: number, start: number) {
 }
 
 /**
- * Hangi maçlar "Oynanıyor"? Her masada sıradaki oynanmamış maç, oyuncuları boştaysa.
- * Herkes herkesle turnuvada önceki turların bütün maçları başlamadan yeni tur başlamaz.
- * Elemelerde sıradaki maçın oyuncuları belli değilse masa boş kalmasın diye bir sonrakine bakılır.
+ * Which matches are being played? On every table the next unplayed match, if its players are free.
+ * In a round robin no round starts before every match of the earlier rounds has started.
+ * In the knockout stage a table skips ahead when the players of its next match are not known yet.
  */
 function markLive(grid: (Match | null)[][], tables: number) {
   const busy = new Set<Id>();
   const all = grid.flat().filter((m) => m !== null);
-  const ko = (m: Match) => m.stage === 'ana' || m.stage === 'teselli';
+  const ko = (m: Match) => m.stage === 'main' || m.stage === 'consolation';
   const free = (m: Match) => !!m.p1 && !!m.p2 && !busy.has(m.p1) && !busy.has(m.p2)
-    && (m.stage !== 'herkes' || all.every((x) => x.round >= m.round || x.score || x.live));
+    && (m.stage !== 'round_robin' || all.every((x) => x.round >= m.round || x.score || x.live));
   const queues = Array.from({ length: tables }, (_, t) => grid.map((r) => r[t]).filter((m): m is Match => !!m && !m.score))
     .filter((q) => q.length).sort((a, b) => byPlan(a[0], b[0]) || a[0].round - b[0].round);
-  if (queues.every((q) => q[0].stage === 'herkes')) queues.sort((a, b) => a[0].round - b[0].round || byPlan(a[0], b[0]));
+  if (queues.every((q) => q[0].stage === 'round_robin')) queues.sort((a, b) => a[0].round - b[0].round || byPlan(a[0], b[0]));
   for (const q of queues) {
     const m = ko(q[0]) ? q.find(free) : free(q[0]) ? q[0] : undefined;
     if (m) { m.live = true; busy.add(m.p1!); busy.add(m.p2!); } else q[0].next = true;

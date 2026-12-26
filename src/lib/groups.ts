@@ -1,7 +1,7 @@
 export const MIN_GROUP = 3, MAX_GROUP = 5;
 export const letter = (i: number) => (i < 26 ? '' : String.fromCharCode(64 + Math.floor(i / 26))) + String.fromCharCode(65 + (i % 26));
 
-/** S düzeni: 1-2-3-4, sonra 8-7-6-5... i: puan sırası (0'dan), k: grup sayısı */
+/** Snake order: 1-2-3-4, then 8-7-6-5... i: rating rank (from 0), k: number of groups */
 export const snakeGroup = (i: number, k: number) => (Math.floor(i / k) % 2 ? k - 1 - (i % k) : i % k);
 
 export interface GroupOption { count: number; sizes: number[]; matches: number }
@@ -15,7 +15,7 @@ export function groupOptions(n: number): GroupOption[] {
   return out;
 }
 
-/** Daire yöntemi: herkesin herkesle bir kez oynadığı turlar. */
+/** Circle method: rounds in which everyone meets everyone once. */
 export function circleRounds<T>(items: T[]): [T, T][][] {
   const a: (T | null)[] = [...items];
   if (a.length % 2) a.push(null);

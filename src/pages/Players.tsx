@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { store } from '../data/store';
 import { useAction, useLive, useUser } from '../hooks';
+import { matches } from '../lib/search';
 import { CHART } from '../lib/rating';
 import type { Player } from '../lib/types';
 import { Alert, Dialog, Loading, NewPlayer, parseRating } from '../components/ui';
@@ -8,19 +10,22 @@ import { Alert, Dialog, Loading, NewPlayer, parseRating } from '../components/ui
 export default function Players() {
   const { data, error } = useLive(() => store.players(), []);
   const { user } = useUser();
-  const [edit, setEdit] = useState<Player | null>(null);
+  const [edit, setEdit] = useState<Player | null>(null), [q, setQ] = useState('');
+  const found = data?.map((p, i) => ({ p, rank: i + 1 })).filter((x) => matches(x.p.name, q)) ?? [];
   return (
     <>
-      <h1>Oyuncular</h1><p className="lead">Şimdiye kadar kaydedilen tüm oyuncular, puan sırasıyla.</p>
+      <h1>Oyuncular</h1><p className="lead">Şimdiye kadar kaydedilen tüm oyuncular, puan sırasıyla. Puan geçmişini görmek için bir oyuncuya tıklayın.</p>
       <div className="cols">
         <div className="grow">
           {!data ? <Loading error={error} /> : !data.length ? <p className="card">Henüz oyuncu yok.{user?.editor ? ' İlk oyuncuyu yandaki formdan ekleyin.' : ''}</p> : (
-            <div className="scroll"><table>
+            <>
+            <input type="search" className="search" aria-label="Oyuncu ara" placeholder="Oyuncu ara" value={q} onChange={(e) => setQ(e.target.value)} />
+            {!found.length ? <p className="card">Bu isimde oyuncu yok.</p> : <div className="scroll"><table>
               <thead><tr><th>Sıra</th><th>Oyuncu</th><th className="r">Maç</th><th className="r">Galibiyet</th><th className="r">Puan</th>{user?.editor && <th />}</tr></thead>
-              <tbody>{data.map((p, i) => (
-                <tr key={p.id}><td>{i + 1}</td><th scope="row">{p.name}</th><td className="r">{p.matches}</td><td className="r">{p.wins}</td><td className="r"><b>{p.rating}</b></td>
+              <tbody>{found.map(({ p, rank }) => (
+                <tr key={p.id}><td>{rank}</td><th scope="row"><Link to={`/oyuncular/${p.id}`}>{p.name}</Link></th><td className="r">{p.matches}</td><td className="r">{p.wins}</td><td className="r"><b>{p.rating}</b></td>
                   {user?.editor && <td className="r"><button className="link" aria-label={`${p.name} düzenle`} onClick={() => setEdit(p)}>Düzenle</button></td>}</tr>))}</tbody>
-            </table></div>)}
+            </table></div>}</>)}
         </div>
         <div className="aside">
           {user?.editor && <section className="card"><h2>Yeni oyuncu ekle</h2><NewPlayer /></section>}

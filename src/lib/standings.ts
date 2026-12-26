@@ -1,13 +1,13 @@
 import type { Id, Match, Row, Tie } from './types';
 
-/** Herkeste aynı çıkan kura: turnuva ve oyuncu kimliğinden sabit bir sayı. */
+/** A draw that is the same on every screen: a fixed number from the tournament and player ids. */
 function lot(seed: string): number {
   let h = 2166136261;
   for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
   return h >>> 0;
 }
 
-/** ids: puan sırasına göre (1. seribaşı önce). Galibiyet 2, mağlubiyet 1 puan. */
+/** ids: in seed order. A win is 2 points, a loss 1 point. */
 export function standings(ids: Id[], matches: Match[], tournamentId: Id, rule = 2): { rows: Row[]; ties: Tie[] } {
   const done = matches.filter((m) => m.score && m.p1 && m.p2);
   const stats = (id: Id, among?: Set<Id>) => {
@@ -43,7 +43,7 @@ export function standings(ids: Id[], matches: Match[], tournamentId: Id, rule = 
       return m ? [m.winner!, m.loser!] : last(list, tie);
     }
     const s = new Set(list);
-    // Kendi aralarındaki maçlarda kazanılan set − kaybedilen set (1. kural: yalnızca kazanılan set).
+    // Sets won - sets lost in the matches between the tied players (rule 1: sets won only).
     const average = (id: Id) => { const x = stats(id, s); return x.setW - x.setL; };
     let parts = split(list, rule === 1 ? (id) => stats(id, s).setW : average);
     if (parts.length === 1 && rule === 1) parts = split(list, average);

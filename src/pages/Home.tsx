@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { store } from '../data/store';
 import { useAction, useLive, useUser } from '../hooks';
+import { formatDate } from '../lib/dates';
 import type { Tournament } from '../lib/types';
 import { Alert, Dialog, Loading } from '../components/ui';
 
-const STATUS = { taslak: 'Hazırlanıyor', aktif: 'Devam ediyor', bitti: 'Tamamlandı' };
+const STATUS = { draft: 'Hazırlanıyor', active: 'Devam ediyor', finished: 'Tamamlandı' };
 export default function Home() {
   const { data, error } = useLive(() => store.tournaments(), []);
   const { user } = useUser();
@@ -17,10 +18,10 @@ export default function Home() {
       {!data ? <Loading error={error} /> : !data.length ? <p className="card">Henüz turnuva yok.</p> : (
         <ul className="tlist">{data.map((t) => (
           <li key={t.id} className="card">
-            <Link to={`/turnuva/${t.id}/${t.status === 'taslak' ? 'gruplar' : t.status === 'bitti' ? 'sonuclar' : 'yapi'}`}><b>{t.name}</b>
-              <span className="muted">{new Date(t.created_at).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })}, {t.type === 'grup' ? 'gruplu' : 'herkes herkesle'}</span></Link>
+            <Link to={`/turnuva/${t.id}/${t.status === 'draft' ? 'gruplar' : t.status === 'finished' ? 'sonuclar' : 'yapi'}`}><b>{t.name}</b>
+              <span className="muted">{formatDate(t.played_on)}, {t.type === 'groups' ? 'gruplu' : 'herkes herkesle'}</span></Link>
             <span className={'status ' + t.status}>{STATUS[t.status]}</span>
-            {user?.editor && t.status !== 'bitti' && <button className="link danger" aria-label={`${t.name} sil`} onClick={() => setDel(t)}>Sil</button>}
+            {user?.editor && t.status !== 'finished' && <button className="link danger" aria-label={`${t.name} sil`} onClick={() => setDel(t)}>Sil</button>}
           </li>))}</ul>)}
       {del && <Dialog title="Turnuva silinsin mi?" onClose={() => setDel(null)}>
         <p><b>{del.name}</b> ve tüm skorları kalıcı olarak silinir. Bu işlem geri alınamaz.</p><Alert>{a.error}</Alert>
