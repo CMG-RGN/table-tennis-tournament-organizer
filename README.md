@@ -13,7 +13,8 @@ React + TypeScript + Vite, Supabase (veritabanı, giriş, canlı güncelleme), G
 
 - `src/config.ts`: Supabase adresi ve publishable key. Boşsa site deneme modunda açılır.
 - `supabase/kurulum.sql`: veritabanı. SQL Editor'da bir kez çalıştırılır.
-- `src/lib/`: kurallar. `rating.ts` USATT puanı, `standings.ts` eşitlik bozma, `groups.ts` S düzeni, `bracket.ts` eleme yerleşimi, `model.ts` masa planı ve kilitler.
+- `supabase/guncelleme-2.sql`: eski kurulumu bu sürüme taşır. Bir kez çalıştırılır, veriler korunur.
+- `src/lib/`: kurallar. `rating.ts` USATT puanı, `standings.ts` eşitlik bozma, `groups.ts` S düzeni, `schedule.ts` tur sırası ve masalar, `bracket.ts` eleme yerleşimi, `model.ts` hepsini birleştirir.
 
 Veritabanında yalnızca katılımcılar ve girilen skorlar durur. Sıralama, eleme tabloları ve masa programı her seferinde bunlardan hesaplanır.
 

@@ -10,19 +10,20 @@ export default function Create() {
   const { data, error } = useLive(() => store.players(), []);
   const [sel, setSel] = useState<Set<string>>(new Set()), [q, setQ] = useState('');
   const [name, setName] = useState(''), [tables, setTables] = useState(2), [type, setType] = useState<TType>('grup');
-  const [count, setCount] = useState(0), [third, setThird] = useState(false);
+  const [count, setCount] = useState(0), [third, setThird] = useState(false), [thirdCons, setThirdCons] = useState(false);
   const a = useAction(), go = useNavigate();
   if (!data) return <Loading error={error} />;
   const low = (s: string) => s.toLocaleLowerCase('tr');
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const picked = data.filter((p) => sel.has(p.id)).sort((x, y) => y.rating - x.rating || x.name.localeCompare(y.name, 'tr'));
   const n = picked.length, options = groupOptions(n), chosen = options.find((o) => o.count === count) ?? options.at(-1);
+  const consOk = !!chosen && n - 2 * chosen.count >= 4; // tesellide yarı finalde 4 oyuncu olmalı
   const create = () => a.run(async () => {
     if (!name.trim()) throw new Error('Turnuva adını yazın.');
     if (type === 'grup' && !chosen) throw new Error('Gruplu turnuva için en az 6 oyuncu seçin.');
     if (n < 2) throw new Error('En az 2 oyuncu seçin.');
     const id = await store.createTournament(
-      { name: name.trim(), type, tables, third_place: type === 'grup' && third, status: type === 'grup' ? 'taslak' : 'aktif' },
+      { name: name.trim(), type, tables, third_place: type === 'grup' && third, third_place_cons: type === 'grup' && thirdCons && consOk, status: type === 'grup' ? 'taslak' : 'aktif' },
       picked.map((p, i) => ({ player_id: p.id, rating_seed: p.rating, group_no: type === 'grup' ? snakeGroup(i, chosen!.count) : null })));
     go(`/turnuva/${id}/${type === 'grup' ? 'gruplar' : 'yapi'}`);
   });
@@ -64,7 +65,10 @@ export default function Create() {
                   <b>{o.sizes.join(' + ')} oyuncu</b>
                 </button>))}</div></div>
             {chosen && tables > chosen.count && <p className="note">Her grup tek masada oynadığı için grup aşamasında {tables - chosen.count} masa boş kalır.</p>}
-            <label className="check"><input type="checkbox" checked={third} onChange={() => setThird(!third)} /><span><b>3.’lük maçı oynansın</b>Bu seçim turnuva sırasında değiştirilebilir.</span></label>
+            <fieldset><legend>3.’lük maçı</legend>
+              <label className="check"><input type="checkbox" checked={third} onChange={() => setThird(!third)} /><span><b>Ana tabloda oynansın</b></span></label>
+              <label className="check"><input type="checkbox" checked={thirdCons && consOk} disabled={!consOk} onChange={() => setThirdCons(!thirdCons)} /><span><b>Teselli tablosunda oynansın</b>{chosen && !consOk && 'Tesellide en az 4 oyuncu olmalı.'}</span></label>
+              <span className="muted">Bu seçimler turnuva sırasında değiştirilebilir.</span></fieldset>
           </>}
           <Alert>{a.error}</Alert>
           <button className="primary big" disabled={a.busy} onClick={create}>{type === 'grup' ? 'Grupları oluştur' : 'Turnuvayı başlat'}</button>

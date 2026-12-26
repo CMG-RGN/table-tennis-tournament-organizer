@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { store } from '../data/store';
 import { useAction } from '../hooks';
-import { MAX_GROUP, MIN_GROUP, letter, snakeGroup } from '../lib/groups';
+import { MAX_GROUP, MIN_GROUP, groupOptions, letter, snakeGroup } from '../lib/groups';
 import type { Model } from '../lib/model';
 import type { Bundle } from '../lib/types';
 import { nameOf } from '../components/match';
@@ -18,13 +18,15 @@ export default function Groups({ b, model, editor, reload }: { b: Bundle; model:
   const move = (id: string, g: number) => { if (entry(id).group_no !== g) void change(() => store.putEntries(t.id, [{ player_id: id, rating_seed: entry(id).rating_seed, group_no: g }])); };
   const outside = b.players.filter((p) => !model.seedOf.has(p.id)).sort((x, y) => x.name.localeCompare(y.name, 'tr'));
   const smallest = model.groups.reduce((x, g) => (g.ids.length < model.groups[x].ids.length ? g.no : x), 0);
-  const bad = model.groups.some((g) => g.ids.length < MIN_GROUP || g.ids.length > MAX_GROUP);
-  const reset = () => change(() => store.putEntries(t.id, model.seeds.map((e, i) => ({ player_id: e.player_id, rating_seed: e.rating_seed, group_no: snakeGroup(i, count) }))));
+  const bad = !!model.problem;
+  const reset = (k = count) => change(() => store.putEntries(t.id, model.seeds.map((e, i) => ({ player_id: e.player_id, rating_seed: e.rating_seed, group_no: snakeGroup(i, k) }))));
+  const options = groupOptions(model.seeds.length);
   return (
     <>
       <div className="between head"><div><h1>{editor && can ? 'Grupları düzenle' : 'Gruplar'}</h1><p className="lead">{t.name}. {can ? 'Oyuncular puan sırasına göre S düzeninde dağıtıldı. Sürükleyerek ya da listeden grup değiştirebilirsiniz.' : b.scores.length ? 'Skor girildikten sonra gruplar değiştirilemez.' : ''}</p></div>
-        {can && <button className="secondary" disabled={a.busy} onClick={reset}>Puana göre yeniden dağıt</button>}</div>
-      <Alert>{a.error}</Alert>
+        {can && <div className="tabs"><select aria-label="Grup sayısını değiştir" className="auto" disabled={a.busy || !options.length} value="" onChange={(e) => reset(+e.target.value)}><option value="">Grup sayısını değiştir</option>{options.map((o) => <option key={o.count} value={o.count}>{o.count} grup ({o.sizes.join(' + ')})</option>)}</select>
+          <button className="secondary" disabled={a.busy || count < 1} onClick={() => reset()}>Puana göre yeniden dağıt</button></div>}</div>
+      <Alert>{a.error}</Alert>{model.problem && <Alert>{model.problem}</Alert>}
       <div className="draft">{model.groups.map((g) => (
         <section key={g.no} className="card" onDragOver={(e) => can && e.preventDefault()} onDrop={(e) => { e.preventDefault(); if (drag) move(drag, g.no); setDrag(null); }}>
           <div className="between"><h2>{g.name}</h2><span className="muted">{g.ids.length} oyuncu</span></div>

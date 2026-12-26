@@ -17,6 +17,7 @@ header nav a, header nav button { color: #fff; background: none; border: 0; text
 header nav a.active { background: #fff; color: var(--navy); }
 .demo { background: #fdeee4; color: #8a2f08; text-align: center; padding: 8px 16px; font-weight: 600; }
 .muted { color: var(--muted); } .blue { color: var(--blue); } .num { width: 26px; flex: none; font-variant-numeric: tabular-nums; } .r { text-align: right !important; }
+main > .note { margin-bottom: 16px; }
 .gap { margin: 32px 0 12px; } .now { color: var(--live); font-weight: 700; }
 .between { display: flex; justify-content: space-between; align-items: center; gap: 12px; } .head { flex-wrap: wrap; align-items: flex-end; }
 .stack { display: flex; flex-direction: column; gap: 10px; }
@@ -52,6 +53,7 @@ table.small th, table.small td { padding: 5px 8px; font-size: 15px; } .standing 
 .rounds { display: flex; font-size: 18px; margin: 4px 0 8px; } .wire { position: absolute; background: #7f93b3; } .thirdname { display: block; font-size: 18px; margin-bottom: 6px; }
 .rr { display: grid; grid-template-columns: repeat(auto-fill, minmax(225px, 1fr)); gap: 24px 16px; } .rr section { display: flex; flex-direction: column; gap: 10px; } .rr h2 { font-size: 24px; }
 .tabs { display: flex; flex-wrap: wrap; gap: 8px; } .tabs button, .tabs a { background: #fff; color: var(--blue); border: 0; border-radius: 6px; padding: 11px 16px; font-weight: 600; text-decoration: none; } .tabs button[aria-pressed=true], .tabs a.active { background: var(--blue); color: #fff; } .mobile-tabs { display: none; }
+.tools { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: -8px 0 16px; } .head .tools { margin: 4px 0 0; } a.link { text-decoration: none; } .act { display: flex; align-items: center; gap: 12px; white-space: nowrap; } .link.score { font-size: 18px; font-weight: 700; color: var(--ink); } .auto { width: auto !important; } .under { margin-top: 8px; }
 .ties { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
 .draft { display: grid; grid-template-columns: repeat(auto-fit, minmax(255px, 1fr)); gap: 16px; align-items: start; } .draft .card { padding: 14px; gap: 8px; } .slot { display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 6px; padding: 4px 0 4px 10px; min-height: 54px; } .slot[draggable=true] { cursor: grab; } .slot small, .slot .who b { display: block; } .slot select { width: 56px; padding: 0 4px; } .addto { max-width: 340px; margin-top: 20px; } .end { display: flex; justify-content: flex-end; margin-top: 24px; }
 .tlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; } .tlist li { flex-direction: row; flex-wrap: wrap; align-items: center; } .tlist a { flex: 1 1 240px; text-decoration: none; } .tlist a b { display: block; font-size: 20px; } .status { font-weight: 600; } .status.aktif { color: var(--live); } .status.bitti { color: var(--blue); }

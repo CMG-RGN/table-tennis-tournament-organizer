@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { store } from '../data/store';
 import { useAction } from '../hooks';
-import type { Match, Tournament } from '../lib/types';
+import type { Match, Score, Tournament } from '../lib/types';
 import type { Model } from '../lib/model';
 import { Alert, Dialog } from './ui';
 
-export interface Ctx { t: Tournament; model: Model; canEdit: boolean; open: (m: Match) => void }
+export interface Ctx { t: Tournament; model: Model; canEdit: boolean; editor: boolean; open: (m: Match) => void }
 export const nameOf = (model: Model, id: string | null, fallback = '') => (id ? model.player.get(id)?.name ?? '?' : fallback);
 
 export function MatchBox({ m, c, meta }: { m: Match; c: Ctx; meta?: string }) {
@@ -20,7 +20,7 @@ export function MatchBox({ m, c, meta }: { m: Match; c: Ctx; meta?: string }) {
       {line(m.p1, m.l1, m.score?.s1)}{line(m.p2, m.l2, m.score?.s2)}
       <div className="foot">
         <span>{meta ?? (m.table !== null ? `Masa ${m.table + 1}` : '')}{m.score?.walkover ? ', hükmen' : ''}</span>
-        {m.live && <b className="now">Oynanıyor</b>}
+        {m.live && <b className="now">Oynanıyor</b>}{m.next && <span>Sırada</span>}
         {c.canEdit && ready && (m.locked
           ? <button className="link locked" onClick={() => c.open(m)}>Kilitli</button>
           : <button className="link" onClick={() => c.open(m)}>{m.score ? 'Düzenle' : 'Skor gir'}</button>)}
@@ -28,6 +28,9 @@ export function MatchBox({ m, c, meta }: { m: Match; c: Ctx; meta?: string }) {
     </div>
   );
 }
+
+export const toScore = (tournament: string, m: Match, r: { s1: number; s2: number; walkover: boolean }): Score => ({
+  tournament_id: tournament, match_key: m.key, stage: m.stage, round: m.round, slot: m.slot, p1: m.p1!, p2: m.p2!, ...r });
 
 const OPTIONS: [number, number][] = [[3, 0], [3, 1], [3, 2], [2, 3], [1, 3], [0, 3]];
 
@@ -37,8 +40,7 @@ export function ScoreDialog({ m, c, onClose, onSaved }: { m: Match; c: Ctx; onCl
   const n1 = nameOf(c.model, m.p1), n2 = nameOf(c.model, m.p2);
   if (m.locked) return <Dialog title="Skor kilitli" onClose={onClose}><p>{m.locked}</p><button className="primary" onClick={onClose}>Tamam</button></Dialog>;
   const done = async (f: () => Promise<void>) => { if (await a.run(async () => { await f(); await onSaved(); })) onClose(); };
-  const save = () => pick && done(() => store.saveScore({
-    tournament_id: c.t.id, match_key: m.key, stage: m.stage, round: m.round, slot: m.slot, p1: m.p1!, p2: m.p2!, ...pick }));
+  const save = () => pick && done(() => store.saveScores([toScore(c.t.id, m, pick)]));
   const is = (s1: number, s2: number, w: boolean) => pick?.s1 === s1 && pick.s2 === s2 && pick.walkover === w;
   return (
     <Dialog title="Skor gir" onClose={onClose}>

@@ -9,7 +9,7 @@ const names: [string, number][] = [['Kerem Doğan', 1810], ['Ece Polat', 1765], 
 export function demoStore(): Store {
   const uid = () => 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
   const load = (): Data => {
-    try { const d = JSON.parse(localStorage.getItem(KEY) ?? ''); if (d.players) return d; } catch { /* ilk açılış */ }
+    try { const d = JSON.parse(localStorage.getItem(KEY) ?? '') as Data; if (d.players) { d.tournaments.forEach((t) => { t.third_place_cons ??= t.third_place; t.tie_rule ??= 2; }); return d; } } catch { /* ilk açılış */ }
     return { players: names.map(([name, rating], i) => ({ id: 'ornek' + i, name, rating, matches: 0, wins: 0 })), tournaments: [], entries: [], scores: [] };
   };
   const subs = new Set<() => void>();
@@ -30,14 +30,14 @@ export function demoStore(): Store {
     },
     async createTournament(t, entries) {
       const id = uid();
-      save((d) => { d.tournaments.push({ ...t, id, created_at: new Date().toISOString(), finished_at: null }); d.entries.push(...entries.map((e) => ({ ...e, ...blank, tournament_id: id }))); });
+      save((d) => { d.tournaments.push({ ...t, id, tie_rule: 2, created_at: new Date().toISOString(), finished_at: null }); d.entries.push(...entries.map((e) => ({ ...e, ...blank, tournament_id: id }))); });
       return id;
     },
     async updateTournament(id, patch) { save((d) => { Object.assign(d.tournaments.find((t) => t.id === id)!, patch); }); },
     async deleteTournament(id) { save((d) => { d.tournaments = d.tournaments.filter((t) => t.id !== id); d.entries = d.entries.filter((e) => e.tournament_id !== id); d.scores = d.scores.filter((s) => s.tournament_id !== id); }); },
     async putEntries(id, list) { save((d) => { list.forEach((e) => { const x = d.entries.find((q) => q.tournament_id === id && q.player_id === e.player_id); x ? Object.assign(x, e) : d.entries.push({ ...e, ...blank, tournament_id: id }); }); }); },
     async removeEntry(id, p) { save((d) => { d.entries = d.entries.filter((e) => !(e.tournament_id === id && e.player_id === p)); }); },
-    async saveScore(s) { save((d) => { d.scores = [...d.scores.filter((x) => !(x.tournament_id === s.tournament_id && x.match_key === s.match_key)), s]; }); },
+    async saveScores(list) { save((d) => { list.forEach((s) => { d.scores = [...d.scores.filter((x) => !(x.tournament_id === s.tournament_id && x.match_key === s.match_key)), s]; }); }); },
     async deleteScore(id, k) { save((d) => { d.scores = d.scores.filter((x) => !(x.tournament_id === id && x.match_key === k)); }); },
     async finish(id, result) {
       save((d) => {

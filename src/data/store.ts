@@ -4,7 +4,7 @@ import { SUPABASE_KEY, SUPABASE_URL } from '../config';
 import { demoStore } from './demo';
 import { supabaseStore } from './supabase';
 
-export type NewTournament = Pick<Tournament, 'name' | 'type' | 'tables' | 'third_place' | 'status'>;
+export type NewTournament = Pick<Tournament, 'name' | 'type' | 'tables' | 'third_place' | 'third_place_cons' | 'status'>;
 export type NewEntry = Pick<Entry, 'player_id' | 'rating_seed' | 'group_no'>;
 export interface User { email: string; editor: boolean }
 
@@ -17,11 +17,12 @@ export interface Store {
   tournaments(): Promise<Tournament[]>;
   bundle(id: Id): Promise<Bundle | null>;
   createTournament(t: NewTournament, entries: NewEntry[]): Promise<Id>;
-  updateTournament(id: Id, patch: Partial<Pick<Tournament, 'name' | 'third_place' | 'status' | 'tables'>>): Promise<void>;
+  updateTournament(id: Id, patch: Partial<Pick<Tournament, 'name' | 'third_place' | 'third_place_cons' | 'status' | 'tables'>>): Promise<void>;
   deleteTournament(id: Id): Promise<void>;
   putEntries(id: Id, entries: NewEntry[]): Promise<void>;
   removeEntry(id: Id, player: Id): Promise<void>;
-  saveScore(s: Score): Promise<void>;
+  /** Hepsi kaydedilir ya da hiçbiri. */
+  saveScores(s: Score[]): Promise<void>;
   deleteScore(id: Id, key: string): Promise<void>;
   finish(id: Id, result: RatingChange[], scores: Score[]): Promise<void>;
   reopen(id: Id): Promise<void>;

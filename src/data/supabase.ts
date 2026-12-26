@@ -8,6 +8,7 @@ function check(error: Err) {
   if (error.code === '23505') throw new Error('Bu isim zaten kayıtlı. Ayırt edici bir isim yazın.');
   if (error.code === '23503') throw new Error('Turnuvaya katılmış bir oyuncu silinemez.');
   if (error.code === '42501') throw new Error('Bu işlem için yetkiniz yok. Yetkili bir e-postayla giriş yapın.');
+  if (error.code === 'PGRST204' || error.code === 'PGRST202' || error.code === '42703') throw new Error('Veritabanı bu sürüm için güncel değil. supabase/guncelleme-2.sql dosyasını Supabase SQL Editor’da çalıştırın.');
   if (/failed to fetch|network|load failed/i.test(error.message)) throw new Error('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.');
   throw new Error(error.message);
 }
@@ -70,7 +71,7 @@ export function supabaseStore(url: string, key: string): Store {
     async deleteTournament(id) { touched(await db.from('tournaments').delete().eq('id', id).select('id')); },
     async putEntries(id, entries) { touched(await db.from('entries').upsert(entries.map((e) => ({ ...e, tournament_id: id })), { onConflict: 'tournament_id,player_id' }).select('player_id')); },
     async removeEntry(id, player) { touched(await db.from('entries').delete().eq('tournament_id', id).eq('player_id', player).select('player_id')); },
-    async saveScore(s) { touched(await db.from('scores').upsert(s, { onConflict: 'tournament_id,match_key' }).select('match_key')); },
+    async saveScores(s) { touched(await db.from('scores').upsert(s, { onConflict: 'tournament_id,match_key' }).select('match_key')); },
     async deleteScore(id, k) { touched(await db.from('scores').delete().eq('tournament_id', id).eq('match_key', k).select('match_key')); },
     async finish(id, result, scores) {
       const latest = scores.map((s) => s.updated_at!).sort((a, b) => Date.parse(a) - Date.parse(b) || (a < b ? -1 : 1)).at(-1);

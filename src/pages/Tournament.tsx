@@ -9,6 +9,8 @@ import { Bracket } from '../components/Bracket';
 import { MatchBox, ScoreDialog, nameOf, type Ctx } from '../components/match';
 import { Alert, Dialog, Loading } from '../components/ui';
 import Groups from './Groups';
+import Participants from './Participants';
+import { Settings, Withdraw } from './TournamentTools';
 
 export default function TournamentPage() {
   const { id = '', tab = 'yapi' } = useParams();
@@ -19,14 +21,17 @@ export default function TournamentPage() {
   if (data === undefined) return <Loading error={error} />;
   if (!data || !model) return <><h1>Turnuva bulunamadı</h1><p>Bağlantı hatalı olabilir veya turnuva silinmiş olabilir. <Link to="/">Turnuvalara dön</Link></p></>;
   const t = data.tournament, editor = !!user?.editor;
-  if (tab === 'gruplar') return t.type === 'grup' ? <Groups b={data} model={model} editor={editor} reload={reload} /> : <Navigate to="../yapi" replace relative="path" />;
+  if (tab === 'gruplar') return t.type === 'grup' ? <Groups b={data} model={model} editor={editor} reload={reload} /> : <Navigate to={`/turnuva/${id}/katilimcilar`} replace />;
+  if (tab === 'katilimcilar') return t.type === 'herkes' ? <Participants b={data} model={model} editor={editor} reload={reload} /> : <Navigate to={`/turnuva/${id}/gruplar`} replace />;
   if (t.status === 'taslak') return <><h1>{t.name}</h1><p>Bu turnuva henüz başlamadı. <Link to={`/turnuva/${id}/gruplar`}>Gruplara bak</Link></p></>;
-  const c: Ctx = { t, model, canEdit: editor, open: (m) => setOpenKey(m.key) };
+  const c: Ctx = { t, model, canEdit: editor && !model.problem, editor, open: (m) => setOpenKey(m.key) };
   const open = openKey ? model.matches.find((m) => m.key === openKey) : null;
   return (
     <>
       <Alert>{error && `Güncel skorlar alınamadı: ${error}`}</Alert>
       <nav className="tabs mobile-tabs"><NavLink to={`/turnuva/${id}/yapi`}>Turnuva yapısı</NavLink><NavLink to={`/turnuva/${id}/masalar`}>Masalar</NavLink><NavLink to={`/turnuva/${id}/sonuclar`}>Sonuçlar</NavLink></nav>
+      {model.problem && <Alert>{model.problem} {editor && <Link to={`/turnuva/${id}/${t.type === 'grup' ? 'gruplar' : 'katilimcilar'}`}>Düzelt</Link>}</Alert>}
+      {editor && t.status === 'aktif' && model.allDone && tab !== 'sonuclar' && <p className="note">Tüm maçlar oynandı. <Link to={`/turnuva/${id}/sonuclar`}>Sonuçlara gidip turnuvayı bitirin</Link>, oyuncu puanları o zaman güncellenir.</p>}
       {tab === 'masalar' ? <Tables c={c} /> : tab === 'sonuclar' ? <Results c={c} b={data} reload={reload} /> : <Structure c={c} reload={reload} />}
       {open && <ScoreDialog key={open.key} m={open} c={c} onClose={() => setOpenKey(null)} onSaved={reload} />}
     </>
@@ -45,30 +50,41 @@ function Structure({ c, reload }: { c: Ctx; reload: () => Promise<void> }) {
   const groupsDone = model.groups.length > 0 && model.groups.every((g) => g.done);
   const [view, setView] = useState<'grup' | 'ana' | 'teselli'>(groupsDone ? 'ana' : 'grup');
   const a = useAction();
+  const [tool, setTool] = useState<'ayar' | 'cekildi' | null>(null);
+  const open = c.editor && t.status === 'aktif';
+  const tools = <>
+    {open && <div className="tools">
+      {!model.played && <Link className="link" to={`/turnuva/${t.id}/${t.type === 'grup' ? 'gruplar' : 'katilimcilar'}`}>{t.type === 'grup' ? 'Grupları düzenle' : 'Oyuncuları düzenle'}</Link>}
+      <button className="link" onClick={() => setTool('ayar')}>Ayarlar</button>
+      {c.canEdit && !model.allDone && <button className="link" onClick={() => setTool('cekildi')}>Oyuncu çekildi</button>}</div>}
+    {tool === 'ayar' && <Settings c={c} onClose={() => setTool(null)} onSaved={reload} />}
+    {tool === 'cekildi' && <Withdraw c={c} onClose={() => setTool(null)} onSaved={reload} />}</>;
+  const resting = (r: Match[]) => model.seeds.map((e) => e.player_id).filter((p) => !r.some((m) => m.p1 === p || m.p2 === p)).map((p) => nameOf(model, p)).join(', ');
   if (t.type === 'herkes') return (
     <>
-      <h1>{t.name}</h1><p className="lead">Herkes herkesle, {model.seeds.length} oyuncu, {t.tables} masa. {head(c)}</p>
-      <div className="rr">{model.rounds.map((r, i) => <section key={i}><h2>{i + 1}. tur</h2>{r.map((m) => <MatchBox key={m.key} m={m} c={c} />)}</section>)}</div>
+      <h1>{t.name}</h1><p className="lead">Herkes herkesle, {model.seeds.length} oyuncu, {t.tables} masa. {head(c)}</p>{tools}
+      <div className="rr">{model.rounds.map((r, i) => <section key={i}><h2>{i + 1}. tur</h2>{r.map((m) => <MatchBox key={m.key} m={m} c={c} />)}{resting(r) && <p className="muted">Dinlenen: {resting(r)}</p>}</section>)}</div>
       <h2 className="gap">Karşılaşma tablosu</h2><Matrix c={c} />
     </>);
   const b = view === 'ana' ? model.main : model.cons;
+  const field = view === 'ana' ? 'third_place' : 'third_place_cons', third = t[field];
   return (
     <>
-      <div className="between head"><div><h1>{t.name}</h1><p className="lead">{head(c)}{c.canEdit && !model.played && <> <Link to={`/turnuva/${t.id}/gruplar`}>Grupları düzenle</Link></>}</p></div>
+      <div className="between head"><div><h1>{t.name}</h1><p className="lead">{head(c)}</p>{tools}</div>
         <div className="tabs" role="group" aria-label="Aşama">{([['grup', 'Grup aşaması'], ['ana', 'Ana tablo'], ['teselli', 'Teselli tablosu']] as const).map(([k, l]) => <button key={k} aria-pressed={view === k} onClick={() => setView(k)}>{l}</button>)}</div></div>
       {view === 'grup' ? <>
         <div className="groups">{model.groups.map((g) => (
           <section key={g.no} className="panel"><div className="between"><h2>{g.name}</h2><b className="muted">Masa {g.table + 1}{g.done ? ', tamamlandı' : ''}</b></div>
-            <StandingTable rows={g.rows} model={model} top={2} />
+            <StandingTable rows={g.rows} model={model} top={g.rows.some((r) => r.played) ? 2 : 0} />
             <div className="two">{g.matches.map((m, i) => <MatchBox key={m.key} m={m} c={c} meta={`${i + 1}. maç`} />)}</div>
             {g.done && <TieNotes ties={g.ties} model={model} />}</section>))}</div>
         <p className="muted">O: oynadığı maç, G: galibiyet, M: mağlubiyet. Mavi satırlar ana tabloya, diğerleri teselli tablosuna gider.</p>
       </> : b && <>
         <div className="card row">
-          <label className="check"><input type="checkbox" checked={t.third_place} disabled={!c.canEdit || a.busy || model.thirdLocked} onChange={() => a.run(async () => { await store.updateTournament(t.id, { third_place: !t.third_place }); await reload(); })} /><span><b>3.’lük maçı oynansın</b>{model.thirdLocked && t.status !== 'bitti' ? 'Maç oynandı. Değiştirmek için önce 3.’lük maçı skorlarını silin.' : t.third_place ? '3. ve 4. sırayı bu maç belirler.' : 'Kapalıyken şampiyona yenilen 3., ikinciye yenilen 4. olur.'}</span></label>
+          <label className="check"><input type="checkbox" checked={b.canThird && third} disabled={!c.canEdit || a.busy || b.thirdLocked || !b.canThird} onChange={() => a.run(async () => { await store.updateTournament(t.id, { [field]: !third }); await reload(); })} /><span><b>{view === 'ana' ? 'Ana tabloda' : 'Tesellide'} 3.’lük maçı oynansın</b>{!b.canThird ? 'Bu tabloda 3.’lük maçı için yeterli oyuncu yok.' : b.thirdLocked && t.status !== 'bitti' ? 'Maç oynandı. Değiştirmek için önce 3.’lük maçının skorunu silin.' : third ? '3. ve 4. sırayı bu maç belirler.' : 'Kapalıyken şampiyona yenilen 3., ikinciye yenilen 4. olur.'}</span></label>
           <span className="muted">{groupsDone ? 'Sonraki turu oynanmış maçların skoru kilitlenir.' : 'Oyuncular grup maçları bitince yerleşir.'}</span></div>
         <Alert>{a.error}</Alert>
-        <section className="panel"><h2>{view === 'ana' ? 'Ana tablo' : 'Teselli tablosu'}</h2><p className="muted">{view === 'ana' ? 'Gruplarını 1. ve 2. bitirenler' : 'Gruplarını 3., 4. ve 5. bitirenler'}</p><Bracket b={b} c={c} /></section>
+        <section className="panel" key={view}><h2>{view === 'ana' ? 'Ana tablo' : 'Teselli tablosu'}</h2><p className="muted">{view === 'ana' ? 'Gruplarını 1. ve 2. bitirenler' : 'Gruplarını 3., 4. ve 5. bitirenler'}</p><Bracket b={b} c={c} /></section>
       </>}
     </>
   );
@@ -81,20 +97,31 @@ function Matrix({ c: { model } }: { c: Ctx }) {
     <tbody>{ids.map((a, i) => <tr key={a}><th scope="row">{i + 1}. {nameOf(model, a)}</th>{ids.map((b) => <td key={b} className={a === b ? 'self' : ''}>{a === b ? '' : cell(a, b)}</td>)}<td className="r"><b>{pts.get(a)}</b></td></tr>)}</tbody></table></div>;
 }
 
+const sign = (n: number) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
 function TieNotes({ ties, model }: { ties: Model['ties']; model: Model }) {
+  const rule = model.tieRule;
   if (!ties.length) return null;
-  return <div className="ties"><h3>Eşitlik nasıl bozuldu?</h3>{ties.map((x, i) => <p key={i}>{x.ids.map((id) => nameOf(model, id)).join(', ')}: {x.ids.length === 2 ? 'puanları eşit, aralarındaki maçı kazanan üstte.' :
-    `puanları eşit. Aralarındaki maçlarda kazandıkları set: ${x.ids.map((id) => `${nameOf(model, id)} ${x.sets[id]}`).join(', ')}.`}{x.ids.length > 2 && !x.draw && new Set(Object.values(x.sets)).size < x.ids.length && (new Set(Object.values(x.sets)).size === 1 ? ' Setler de eşit, set farkına bakıldı.' : ' Seti eşit olanlarda aralarındaki maçı kazanan üstte.')}{x.draw && ' Set farkları da eşit olduğu için kura çekildi.'}</p>)}</div>;
+  const text = (x: Model['ties'][number]) => {
+    const names = x.ids.map((id) => nameOf(model, id)).join(', ');
+    if (x.ids.length === 2) return `${names}: puanları eşit, aralarındaki maçı kazanan üstte.`;
+    const value = (id: string) => (rule === 1 ? x.sets[id].won : x.sets[id].won - x.sets[id].lost), kinds = new Set(x.ids.map(value)).size;
+    const list = x.ids.map((id) => `${nameOf(model, id)} ${rule === 1 ? x.sets[id].won : `${sign(value(id))} (${x.sets[id].won}–${x.sets[id].lost})`}`).join(', ');
+    return `${names}: puanları eşit. Aralarındaki maçlarda ${rule === 1 ? 'kazandıkları set' : 'set averajı (kazanılan − kaybedilen)'}: ${list}.`
+      + (x.draw ? ' Averajları da eşit olduğu için kura çekildi.' : kinds === 1 ? ' Averajlar eşit, tüm maçlardaki set averajına bakıldı.' : kinds < x.ids.length ? ' Averajı eşit olanların sırasını kendi aralarındaki maç belirledi.' : '');
+  };
+  return <div className="ties"><h3>Eşitlik nasıl bozuldu?</h3>{ties.map((x, i) => <p key={i}>{text(x)}</p>)}</div>;
 }
 
 function Tables({ c }: { c: Ctx }) {
   const { model, t } = c;
   const cell = (m: Match | null) => m && (
     <div className="between"><div><small className="muted">{m.title}</small><div><b>{nameOf(model, m.p1, m.l1)} – {nameOf(model, m.p2, m.l2)}</b></div></div>
-      {m.live ? <button className="link now" disabled={!c.canEdit} onClick={() => c.open(m)}>Oynanıyor</button> : m.score ? <b className="big">{m.score.s1}–{m.score.s2}</b> : null}</div>);
+      <div className="act">{m.live && <b className="now">Oynanıyor</b>}{m.next && <span className="muted">Sırada</span>}
+        {m.score ? (c.canEdit ? <button className="link score" aria-label={`${nameOf(model, m.p1)} – ${nameOf(model, m.p2)} skorunu düzenle`} onClick={() => c.open(m)}>{m.score.s1}–{m.score.s2}</button> : <b className="big">{m.score.s1}–{m.score.s2}</b>)
+          : c.canEdit && m.p1 && m.p2 && <button className="link" onClick={() => c.open(m)}>Skor gir</button>}</div></div>);
   return (
     <>
-      <h1>Masa programı</h1><p className="lead">{t.name}. {head(c)} Bir masadaki maç bitince o masanın sıradaki maçı başlar.</p>
+      <h1>Masa programı</h1><p className="lead">{t.name}. {head(c)} {t.type === 'herkes' ? 'Turlar sırayla oynanır: önceki turun bütün maçları başlamadan yeni tur başlamaz.' : 'Bir masadaki maç bitince o masanın sıradaki maçı başlar.'}</p>
       <div className="scroll"><table className="tables" style={{ minWidth: 70 + t.tables * 270 }}><thead><tr><th style={{ width: 60 }}>Sıra</th>{Array.from({ length: t.tables }, (_, i) => <th key={i}>Masa {i + 1}</th>)}</tr></thead>
         <tbody>{model.grid.map((r, i) => <tr key={i}><td>{i + 1}</td>{r.map((m, j) => <td key={j} className={m?.live ? 'livecell' : ''}>{cell(m)}</td>)}</tr>)}</tbody></table></div>
     </>
@@ -111,7 +138,7 @@ function Results({ c, b, reload }: { c: Ctx; b: Bundle; reload: () => Promise<vo
     await reload(); setAsk(null);
   });
   const ranking = (title: string, x: Model['main']) => x && <section><h2>{title}</h2>{!x.ranking ? <p className="card muted">Sıralama, son maç oynanınca belli olur.</p> :
-    <div className="scroll"><table><thead><tr><th>Sıra</th><th>Oyuncu</th><th>Ulaştığı tur</th><th>Yenildiği oyuncu</th></tr></thead><tbody>{x.ranking.map((r) => <tr key={r.id} className={r.rank === 1 ? 'hl' : ''}><td>{r.rank}</td><th scope="row">{nameOf(model, r.id)}</th><td>{r.reached}</td><td>{nameOf(model, r.lostTo)}</td></tr>)}</tbody></table></div>}</section>;
+    <div className="scroll"><table><thead><tr><th>Sıra</th><th>Oyuncu</th><th>Ulaştığı tur</th><th>Yenildiği oyuncu</th></tr></thead><tbody>{x.ranking.map((r) => <tr key={r.id} className={r.rank === 1 ? 'hl' : ''}><td>{r.rank}</td><th scope="row">{nameOf(model, r.id)}</th><td>{r.reached}</td><td>{nameOf(model, r.lostTo)}</td></tr>)}</tbody></table></div>}<p className="muted under">{x.third ? '3. ve 4. sırayı 3.’lük maçı belirler.' : x.rounds.length > 1 ? 'Şampiyona yenilen 3., ikinciye yenilen 4. olur.' : ''}</p></section>;
   return (
     <>
       <div className="between head"><div><h1>Sonuçlar</h1><p className="lead">{t.name}. {t.status === 'bitti' ? 'Turnuva tamamlandı.' : head(c)}</p></div>
@@ -120,7 +147,7 @@ function Results({ c, b, reload }: { c: Ctx; b: Bundle; reload: () => Promise<vo
       {c.canEdit && t.status === 'aktif' && model.allDone && <p className="note">Tüm maçlar oynandı. Oyuncu puanlarının güncellenmesi için turnuvayı bitirin.</p>}
       {t.type === 'herkes' ? <><StandingTable rows={model.rows} model={model} top={model.allDone ? 1 : 0} />{model.allDone && <TieNotes ties={model.ties} model={model} />}</>
         : <><div className="groups">{ranking('Ana tablo sıralaması', model.main)}{ranking('Teselli sıralaması', model.cons)}</div>
-          <p className="muted">Aynı turda elenenler, kendilerini yenen oyuncunun sırasına göre dizilir. {t.third_place ? '3. ve 4. sırayı 3.’lük maçı belirler.' : 'Şampiyona yenilen 3., ikinciye yenilen 4. olur.'}</p></>}
+          <p className="muted">Aynı turda elenenler, kendilerini yenen oyuncunun sırasına göre dizilir.</p></>}
       {t.status === 'bitti' && <section><h2 className="gap">Oyuncu puanları</h2><div className="scroll"><table><thead><tr><th>Oyuncu</th><th className="r">Önceki puan</th><th className="r">Değişim</th><th className="r">Yeni puan</th></tr></thead>
         <tbody>{[...b.entries].sort((x, y) => (y.rating_after ?? 0) - (x.rating_after ?? 0)).map((e) => { const d = e.rating_after! - e.rating_before!; return <tr key={e.player_id}><th scope="row">{nameOf(model, e.player_id)}</th><td className="r">{e.rating_before}</td><td className="r">{d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '0'}</td><td className="r"><b>{e.rating_after}</b></td></tr>; })}</tbody></table></div></section>}
       {ask && <Dialog title={ask === 'bitir' ? 'Turnuva bitirilsin mi?' : 'Turnuva yeniden açılsın mı?'} onClose={() => setAsk(null)}>

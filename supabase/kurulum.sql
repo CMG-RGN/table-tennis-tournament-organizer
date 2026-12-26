@@ -23,10 +23,12 @@ create table public.tournaments (
   name text not null check (length(btrim(name)) between 1 and 80),
   type text not null check (type in ('herkes', 'grup')),
   tables int not null check (tables between 1 and 50),
-  third_place boolean not null default false,
+  third_place boolean not null default false,        -- ana tabloda 3.'lük maçı
   status text not null default 'taslak' check (status in ('taslak', 'aktif', 'bitti')),
   created_at timestamptz not null default now(),
-  finished_at timestamptz
+  finished_at timestamptz,
+  third_place_cons boolean not null default false,   -- teselli tablosunda 3.'lük maçı
+  tie_rule int not null default 2 check (tie_rule in (1, 2))  -- 3+ eşitlik: 2 = set averajı
 );
 
 create table public.entries (
@@ -93,14 +95,35 @@ create function public.skor_kontrol() returns trigger
 language plpgsql set search_path = '' as $$
 declare
   r public.scores := case when tg_op = 'DELETE' then old else new end;
-  durum text;
+  t public.tournaments;
   yanlis int;
 begin
   -- Aynı turnuvadaki yazmaları sıraya sokar.
-  select status into durum from public.tournaments where id = r.tournament_id for update;
+  select * into t from public.tournaments where id = r.tournament_id for update;
   if not found then return old; end if;              -- turnuva komple siliniyor
-  if durum <> 'aktif' then
+  if t.status <> 'aktif' then
     raise exception 'Turnuva açık değil, skor değiştirilemez.';
+  end if;
+  if (t.type = 'herkes') <> (r.stage = 'herkes') then
+    raise exception 'Bu maç bu turnuva türüne ait değil.';
+  end if;
+  if tg_op <> 'DELETE' and r.stage = 'grup' then
+    if (select count(distinct group_no) from public.entries where tournament_id = r.tournament_id) < 2 or exists (
+      select 1 from public.entries where tournament_id = r.tournament_id group by group_no having count(*) not between 3 and 5) then
+      raise exception 'Skor girmeden önce grupları düzeltin: en az 2 grup, her grupta 3–5 oyuncu olmalı.';
+    end if;
+    if (select count(distinct group_no) from public.entries where tournament_id = r.tournament_id and player_id in (r.p1, r.p2)) <> 1 then
+      raise exception 'Ekran güncel değil. Sayfayı yenileyip tekrar deneyin.';
+    end if;
+  end if;
+  if tg_op <> 'DELETE' and r.stage in ('ana', 'teselli') then
+    if (select count(*) from public.scores where tournament_id = r.tournament_id and stage = 'grup')
+       < (select sum(n * (n - 1) / 2) from (select count(*) n from public.entries where tournament_id = r.tournament_id group by group_no) g) then
+      raise exception 'Grup maçları bitmeden eleme skoru girilemez.';
+    end if;
+    if r.round = 90 and not (case when r.stage = 'ana' then t.third_place else t.third_place_cons end) then
+      raise exception 'Bu tabloda 3.’lük maçı kapalı. Sayfayı yenileyip tekrar deneyin.';
+    end if;
   end if;
   if r.stage = 'grup' and exists (
     select 1 from public.scores where tournament_id = r.tournament_id and stage in ('ana', 'teselli')) then
@@ -152,14 +175,13 @@ begin
     if old.status = 'bitti' then raise exception 'Bitmiş turnuva silinemez. Önce yeniden açın.'; end if;
     return old;
   end if;
-  if new.third_place <> old.third_place and exists (
-    select 1 from public.scores where tournament_id = old.id and round = 90 and stage in ('ana', 'teselli')) then
+  if exists (select 1 from public.scores where tournament_id = old.id and round = 90
+      and ((stage = 'ana' and new.third_place <> old.third_place) or (stage = 'teselli' and new.third_place_cons <> old.third_place_cons))) then
     raise exception '3.’lük maçı oynandı. Seçimi değiştirmek için önce o skoru silin.';
   end if;
-  if new.tables <> old.tables or new.type <> old.type then
-    if exists (select 1 from public.scores where tournament_id = old.id) and new.type <> old.type then
-      raise exception 'Skor girildikten sonra turnuva türü değiştirilemez.';
-    end if;
+  if (new.type <> old.type or new.tie_rule <> old.tie_rule or (new.tables <> old.tables and old.type = 'grup'))
+     and exists (select 1 from public.scores where tournament_id = old.id) then
+    raise exception 'Skor girildikten sonra bu ayar değiştirilemez.';
   end if;
   if (old.status = 'bitti') <> (new.status = 'bitti') and current_setting('app.bitir', true) is distinct from 'evet' then
     raise exception 'Turnuva yalnızca bitirme işlemiyle kapatılabilir.';
@@ -170,6 +192,18 @@ create trigger turnuva_kontrol before update or delete on public.tournaments
   for each row execute function public.turnuva_kontrol();
 
 -- ---------- Turnuvayı bitir / yeniden aç (puanlar tek işlemde yazılır) ----------
+create function public.beklenen_mac(p_id uuid) returns int
+language sql stable set search_path = '' as $$
+  -- Turnuvadaki toplam maç sayısı: tekli elemede oyuncu sayısı − 1, varsa 3.'lük maçı.
+  select case when t.type = 'herkes' then (select count(*) * (count(*) - 1) / 2 from public.entries where tournament_id = p_id)
+    else g.mac + (2 * g.grup - 1) + (g.oyuncu - 2 * g.grup - 1)
+      + (case when t.third_place then 1 else 0 end)
+      + (case when t.third_place_cons and g.oyuncu - 2 * g.grup >= 4 then 1 else 0 end) end::int
+  from public.tournaments t, (select count(*) grup, sum(n) oyuncu, sum(n * (n - 1) / 2) mac
+    from (select count(*) n from public.entries where tournament_id = p_id group by group_no) x) g
+  where t.id = p_id;
+$$;
+
 create function public.turnuva_bitir(p_id uuid, p_sonuc jsonb, p_adet int, p_son timestamptz) returns void
 language plpgsql set search_path = '' as $$
 declare x record; adet int; son timestamptz;
@@ -181,6 +215,9 @@ begin
   if adet = 0 or adet <> p_adet or son <> p_son
      or (select count(*) from public.entries where tournament_id = p_id) <> jsonb_array_length(p_sonuc) then
     raise exception 'Skorlar az önce değişti. Sayfayı yenileyip tekrar deneyin.';
+  end if;
+  if adet <> public.beklenen_mac(p_id) then
+    raise exception 'Bütün maçlar oynanmadan turnuva bitirilemez.';
   end if;
   for x in select * from jsonb_to_recordset(p_sonuc) as j(id uuid, before int, after int, matches int, wins int) order by id loop
     update public.players set rating = x.after, matches = matches + x.matches, wins = wins + x.wins
@@ -218,8 +255,8 @@ begin
   perform set_config('app.bitir', '', true);
 end $$;
 
-revoke execute on function public.turnuva_bitir(uuid, jsonb, int, timestamptz), public.turnuva_yeniden_ac(uuid) from public, anon;
-grant execute on function public.turnuva_bitir(uuid, jsonb, int, timestamptz), public.turnuva_yeniden_ac(uuid) to authenticated;
+revoke execute on function public.beklenen_mac(uuid), public.turnuva_bitir(uuid, jsonb, int, timestamptz), public.turnuva_yeniden_ac(uuid) from public, anon;
+grant execute on function public.beklenen_mac(uuid), public.turnuva_bitir(uuid, jsonb, int, timestamptz), public.turnuva_yeniden_ac(uuid) to authenticated;
 grant execute on function public.yetkili_mi() to anon, authenticated;
 
 -- ---------- Canlı güncelleme ----------
@@ -228,6 +265,5 @@ alter publication supabase_realtime add table public.players, public.tournaments
 -- ---------- Skor girebilecek kişiler (hepsi küçük harf) ----------
 -- Yeni kişi eklemek için bu satırı yeni adresle tekrar çalıştırın.
 insert into public.yetkililer (email) values
-  ('cemegeergun@gmail.com'),
-  ('ceyhunergun1@gmail.com'),
-  ('admin@nar.com');
+  ('sizin-adresiniz@example.com');
+--  Birden fazla kişi için her adres ayrı parantezde:  ('a@example.com'), ('b@example.com');
