@@ -20,10 +20,11 @@ drop trigger if exists turnuva_kontrol on public.tournaments;
 drop trigger if exists check_score on public.scores;
 drop trigger if exists check_entry on public.entries;
 drop trigger if exists check_tournament on public.tournaments;
+drop trigger if exists sync_history_date on public.tournaments;
 drop trigger if exists record_rating on public.players;
 drop function if exists public.skor_kontrol(), public.katilimci_kontrol(), public.turnuva_kontrol(), public.yetkili_mi(),
   public.beklenen_mac(uuid), public.turnuva_bitir(uuid, jsonb, int, timestamptz), public.turnuva_yeniden_ac(uuid),
-  public.check_score(), public.check_entry(), public.check_tournament(), public.record_rating(), public.is_editor(),
+  public.check_score(), public.check_entry(), public.check_tournament(), public.sync_history_date(), public.record_rating(), public.is_editor(),
   public.expected_matches(uuid), public.finish_tournament(uuid, jsonb, int, timestamptz), public.reopen_tournament(uuid);
 
 -- ---------- Convert the tables ----------
@@ -220,6 +221,7 @@ create trigger check_entry before insert or update or delete on public.entries
 
 create function public.check_tournament() returns trigger
 language plpgsql set search_path = '' as $$
+declare other record;
 begin
   if tg_op = 'DELETE' then
     if old.status = 'finished' then raise exception 'Bitmiş turnuva silinemez. Önce yeniden açın.'; end if;
@@ -233,8 +235,21 @@ begin
      and exists (select 1 from public.scores where tournament_id = old.id) then
     raise exception 'Skor girildikten sonra bu ayar değiştirilemez.';
   end if;
-  if old.status = 'finished' and new.played_on <> old.played_on then
-    raise exception 'Bitmiş turnuvanın tarihi değiştirilemez. Önce yeniden açın.';
+  -- The date of a finished tournament can be corrected as long as the order in which ratings were processed stays true.
+  if old.status = 'finished' and new.status = 'finished' and new.played_on <> old.played_on then
+    if new.played_on > (now() at time zone 'Europe/Istanbul')::date then
+      raise exception 'Bitmiş bir turnuvanın tarihi ileri bir gün olamaz.';
+    end if;
+    select o.name, o.played_on into other from public.tournaments o
+      where o.status = 'finished' and o.id <> old.id
+        and ((o.finished_at < old.finished_at and o.played_on > new.played_on) or (o.finished_at > old.finished_at and o.played_on < new.played_on))
+        and exists (select 1 from public.entries a join public.entries b on b.player_id = a.player_id
+          where a.tournament_id = o.id and b.tournament_id = old.id)
+      order by o.played_on limit 1;
+    if found then
+      raise exception 'Bu tarih seçilemez: aynı oyuncuların "%" turnuvası (%) ile sırası değişir. Puanlar tarih sırasıyla işlendiği için önce turnuvaları yeniden açın.',
+        other.name, to_char(other.played_on, 'DD.MM.YYYY');
+    end if;
   end if;
   if (old.status = 'finished') <> (new.status = 'finished') and current_setting('app.finishing', true) is distinct from 'yes' then
     raise exception 'Turnuva yalnızca bitirme işlemiyle kapatılabilir.';
@@ -243,6 +258,16 @@ begin
 end $$;
 create trigger check_tournament before update or delete on public.tournaments
   for each row execute function public.check_tournament();
+
+-- Keeps the rating chart in step when the date of a finished tournament is corrected.
+create function public.sync_history_date() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  update public.rating_history set on_date = new.played_on where tournament_id = new.id;
+  return null;
+end $$;
+create trigger sync_history_date after update of played_on on public.tournaments
+  for each row when (new.played_on <> old.played_on) execute function public.sync_history_date();
 
 -- ---------- Rating history ----------
 -- app.rating_source tells why a rating changes: 'finish:<tournament>', 'reopen:<tournament>' or nothing (edited by hand).
@@ -297,7 +322,7 @@ begin
   select * into t from public.tournaments where id = p_id and status = 'active' for update;
   if not found then raise exception 'Turnuva açık değil.'; end if;
   if t.played_on > (now() at time zone 'Europe/Istanbul')::date then
-    raise exception 'Turnuva tarihi ileri bir gün. Bitirmeden önce Ayarlar bölümünden tarihi düzeltin.';
+    raise exception 'Turnuva tarihi ileri bir gün. Bitirmeden önce tarihi düzeltin.';
   end if;
   select count(*), max(updated_at) into total, latest from public.scores where tournament_id = p_id;
   if total = 0 or total <> p_count or latest <> p_latest

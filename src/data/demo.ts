@@ -40,7 +40,19 @@ export function demoStore(): Store {
       save((d) => { d.tournaments.push({ ...t, id, tie_rule: 2, created_at: new Date().toISOString(), finished_at: null }); d.entries.push(...entries.map((e) => ({ ...e, ...blank, tournament_id: id }))); });
       return id;
     },
-    async updateTournament(id, patch) { save((d) => { Object.assign(d.tournaments.find((t) => t.id === id)!, patch); }); },
+    async updateTournament(id, patch) {
+      save((d) => {
+        const t = d.tournaments.find((x) => x.id === id)!;
+        if (t.status === 'finished' && patch.played_on) {
+          if (patch.played_on > today()) throw new Error('Bitmiş bir turnuvanın tarihi ileri bir gün olamaz.');
+          const date = patch.played_on, mine = new Set(d.entries.filter((e) => e.tournament_id === id).map((e) => e.player_id));
+          const other = d.tournaments.find((o) => o.status === 'finished' && o.id !== id && (o.finished_at! < t.finished_at! ? o.played_on > date : o.played_on < date) && d.entries.some((e) => e.tournament_id === o.id && mine.has(e.player_id)));
+          if (other) throw new Error(`Bu tarih seçilemez: aynı oyuncuların "${other.name}" turnuvası ile sırası değişir. Puanlar tarih sırasıyla işlendiği için önce turnuvaları yeniden açın.`);
+          d.history.forEach((h) => { if (h.tournament_id === id) h.on_date = date; });
+        }
+        Object.assign(t, patch);
+      });
+    },
     async deleteTournament(id) { save((d) => { d.tournaments = d.tournaments.filter((t) => t.id !== id); d.entries = d.entries.filter((e) => e.tournament_id !== id); d.scores = d.scores.filter((s) => s.tournament_id !== id); }); },
     async putEntries(id, list) { save((d) => { list.forEach((e) => { const x = d.entries.find((q) => q.tournament_id === id && q.player_id === e.player_id); x ? Object.assign(x, e) : d.entries.push({ ...e, ...blank, tournament_id: id }); }); }); },
     async removeEntry(id, p) { save((d) => { d.entries = d.entries.filter((e) => !(e.tournament_id === id && e.player_id === p)); }); },
@@ -49,7 +61,7 @@ export function demoStore(): Store {
     async finish(id, result) {
       save((d) => {
         const t = d.tournaments.find((x) => x.id === id)!;
-        if (t.played_on > today()) throw new Error('Turnuva tarihi ileri bir gün. Bitirmeden önce Ayarlar bölümünden tarihi düzeltin.');
+        if (t.played_on > today()) throw new Error('Turnuva tarihi ileri bir gün. Bitirmeden önce tarihi düzeltin.');
         const later = d.tournaments.find((x) => x.status === 'finished' && x.played_on > t.played_on && d.entries.some((e) => e.tournament_id === x.id && result.some((r) => r.id === e.player_id)));
         if (later) throw new Error(`Bu oyuncuların daha ileri tarihli "${later.name}" turnuvası bitirilmiş. Puanlar tarih sırasıyla işlendiği için önce onu yeniden açın.`);
         result.forEach((r) => {

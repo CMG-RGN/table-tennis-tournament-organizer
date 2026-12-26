@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { store } from '../data/store';
 import { useAction } from '../hooks';
 import type { Match, Score, Tournament } from '../lib/types';
 import type { Model } from '../lib/model';
 import { Alert, Dialog } from './ui';
 
-export interface Ctx { t: Tournament; model: Model; canEdit: boolean; editor: boolean; open: (m: Match) => void }
+export interface Ctx { t: Tournament; model: Model; canEdit: boolean; editor: boolean; open: (m: Match) => void; date: ReactNode }
 export const nameOf = (model: Model, id: string | null, fallback = '') => (id ? model.player.get(id)?.name ?? '?' : fallback);
 
 export function MatchBox({ m, c, meta }: { m: Match; c: Ctx; meta?: string }) {

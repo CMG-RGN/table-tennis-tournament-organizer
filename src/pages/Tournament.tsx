@@ -4,10 +4,11 @@ import { store } from '../data/store';
 import { useAction, useLive, useUser } from '../hooks';
 import { buildModel, type Model } from '../lib/model';
 import { computeRatings } from '../lib/rating';
-import { formatDate } from '../lib/dates';
+import { today } from '../lib/dates';
 import type { Bundle, Match, Row } from '../lib/types';
 import { Bracket } from '../components/Bracket';
 import { MatchBox, ScoreDialog, nameOf, type Ctx } from '../components/match';
+import TournamentDate from '../components/TournamentDate';
 import { Alert, Dialog, Loading } from '../components/ui';
 import Groups from './Groups';
 import Participants from './Participants';
@@ -25,7 +26,7 @@ export default function TournamentPage() {
   if (tab === 'gruplar') return t.type === 'groups' ? <Groups b={data} model={model} editor={editor} reload={reload} /> : <Navigate to={`/turnuva/${id}/katilimcilar`} replace />;
   if (tab === 'katilimcilar') return t.type === 'round_robin' ? <Participants b={data} model={model} editor={editor} reload={reload} /> : <Navigate to={`/turnuva/${id}/gruplar`} replace />;
   if (t.status === 'draft') return <><h1>{t.name}</h1><p>Bu turnuva henüz başlamadı. <Link to={`/turnuva/${id}/gruplar`}>Gruplara bak</Link></p></>;
-  const c: Ctx = { t, model, canEdit: editor && !model.problem, editor, open: (m) => setOpenKey(m.key) };
+  const c: Ctx = { t, model, canEdit: editor && !model.problem, editor, open: (m) => setOpenKey(m.key), date: <TournamentDate t={t} editor={editor} onSaved={reload} /> };
   const open = openKey ? model.matches.find((m) => m.key === openKey) : null;
   return (
     <>
@@ -63,7 +64,7 @@ function Structure({ c, reload }: { c: Ctx; reload: () => Promise<void> }) {
   const resting = (r: Match[]) => model.seeds.map((e) => e.player_id).filter((p) => !r.some((m) => m.p1 === p || m.p2 === p)).map((p) => nameOf(model, p)).join(', ');
   if (t.type === 'round_robin') return (
     <>
-      <h1>{t.name}</h1><p className="lead">{formatDate(t.played_on)}. Herkes herkesle, {model.seeds.length} oyuncu, {t.tables} masa. {head(c)}</p>{tools}
+      <h1>{t.name}</h1><p className="lead">{c.date}. Herkes herkesle, {model.seeds.length} oyuncu, {t.tables} masa. {head(c)}</p>{tools}
       <div className="rr">{model.rounds.map((r, i) => <section key={i}><h2>{i + 1}. tur</h2>{r.map((m) => <MatchBox key={m.key} m={m} c={c} />)}{resting(r) && <p className="muted">Dinlenen: {resting(r)}</p>}</section>)}</div>
       <h2 className="gap">Karşılaşma tablosu</h2><Matrix c={c} />
     </>);
@@ -71,7 +72,7 @@ function Structure({ c, reload }: { c: Ctx; reload: () => Promise<void> }) {
   const field = view === 'main' ? 'third_place' : 'third_place_cons', third = t[field];
   return (
     <>
-      <div className="between head"><div><h1>{t.name}</h1><p className="lead">{formatDate(t.played_on)}. {head(c)}</p>{tools}</div>
+      <div className="between head"><div><h1>{t.name}</h1><p className="lead">{c.date}. {head(c)}</p>{tools}</div>
         <div className="tabs" role="group" aria-label="Aşama">{([['group', 'Grup aşaması'], ['main', 'Ana tablo'], ['consolation', 'Teselli tablosu']] as const).map(([k, l]) => <button key={k} aria-pressed={view === k} onClick={() => setView(k)}>{l}</button>)}</div></div>
       {view === 'group' ? <>
         <div className="groups">{model.groups.map((g) => (
@@ -122,7 +123,7 @@ function Tables({ c }: { c: Ctx }) {
           : c.canEdit && m.p1 && m.p2 && <button className="link" onClick={() => c.open(m)}>Skor gir</button>}</div></div>);
   return (
     <>
-      <h1>Masa programı</h1><p className="lead">{t.name}. {head(c)} {t.type === 'round_robin' ? 'Turlar sırayla oynanır: önceki turun bütün maçları başlamadan yeni tur başlamaz.' : 'Bir masadaki maç bitince o masanın sıradaki maçı başlar.'}</p>
+      <h1>Masa programı</h1><p className="lead">{t.name}, {c.date}. {head(c)} {t.type === 'round_robin' ? 'Turlar sırayla oynanır: önceki turun bütün maçları başlamadan yeni tur başlamaz.' : 'Bir masadaki maç bitince o masanın sıradaki maçı başlar.'}</p>
       <div className="scroll"><table className="tables" style={{ minWidth: 70 + t.tables * 270 }}><thead><tr><th style={{ width: 60 }}>Sıra</th>{Array.from({ length: t.tables }, (_, i) => <th key={i}>Masa {i + 1}</th>)}</tr></thead>
         <tbody>{model.grid.map((r, i) => <tr key={i}><td>{i + 1}</td>{r.map((m, j) => <td key={j} className={m?.live ? 'livecell' : ''}>{cell(m)}</td>)}</tr>)}</tbody></table></div>
     </>
@@ -142,10 +143,10 @@ function Results({ c, b, reload }: { c: Ctx; b: Bundle; reload: () => Promise<vo
     <div className="scroll"><table><thead><tr><th>Sıra</th><th>Oyuncu</th><th>Ulaştığı tur</th><th>Yenildiği oyuncu</th></tr></thead><tbody>{x.ranking.map((r) => <tr key={r.id} className={r.rank === 1 ? 'hl' : ''}><td>{r.rank}</td><th scope="row">{nameOf(model, r.id)}</th><td>{r.reached}</td><td>{nameOf(model, r.lostTo)}</td></tr>)}</tbody></table></div>}<p className="muted under">{x.third ? '3. ve 4. sırayı 3.’lük maçı belirler.' : x.rounds.length > 1 ? 'Şampiyona yenilen 3., ikinciye yenilen 4. olur.' : ''}</p></section>;
   return (
     <>
-      <div className="between head"><div><h1>Sonuçlar</h1><p className="lead">{t.name}, {formatDate(t.played_on)}. {t.status === 'finished' ? 'Turnuva tamamlandı.' : head(c)}</p></div>
+      <div className="between head"><div><h1>Sonuçlar</h1><p className="lead">{t.name}, {c.date}. {t.status === 'finished' ? 'Turnuva tamamlandı.' : head(c)}</p></div>
         {c.canEdit && t.status === 'active' && model.allDone && <button className="primary big" onClick={() => setAsk('finish')}>Turnuvayı bitir</button>}
         {c.canEdit && t.status === 'finished' && <button className="link" onClick={() => setAsk('reopen')}>Turnuvayı yeniden aç</button>}</div>
-      {c.canEdit && t.status === 'active' && model.allDone && <p className="note">Tüm maçlar oynandı. Oyuncu puanlarının güncellenmesi için turnuvayı bitirin.</p>}
+      {c.canEdit && t.status === 'active' && model.allDone && <p className="note">Tüm maçlar oynandı. {t.played_on > today() ? 'Turnuva tarihi ileri bir gün; bitirmeden önce tarihi düzeltin.' : 'Oyuncu puanlarının güncellenmesi için turnuvayı bitirin.'}</p>}
       {t.type === 'round_robin' ? <><StandingTable rows={model.rows} model={model} top={model.allDone ? 1 : 0} />{model.allDone && <TieNotes ties={model.ties} model={model} />}</>
         : <><div className="groups">{ranking('Ana tablo sıralaması', model.main)}{ranking('Teselli sıralaması', model.cons)}</div>
           <p className="muted">Aynı turda elenenler, kendilerini yenen oyuncunun sırasına göre dizilir.</p></>}
