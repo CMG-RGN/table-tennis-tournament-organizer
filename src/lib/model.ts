@@ -5,7 +5,7 @@ import { standings } from './standings';
 import { THIRD } from './types';
 import type { Bundle, Entry, Id, Match, Player, Ranked, Row, Score, Stage, Tie } from './types';
 
-export interface GroupView { no: number; name: string; ids: Id[]; matches: Match[]; rows: Row[]; ties: Tie[]; done: boolean; table: number | null }
+export interface GroupView { no: number; name: string; ids: Id[]; matches: Match[]; rows: Row[]; ties: Tie[]; done: boolean }
 export interface BracketView { stage: 'main' | 'consolation'; rounds: Match[][]; names: string[]; third: Match | null; canThird: boolean; thirdLocked: boolean; ranking: Ranked[] | null }
 export interface Model {
   seeds: Entry[]; seedOf: Map<Id, number>; player: Map<Id, Player>;
@@ -43,6 +43,7 @@ export function buildModel({ tournament: t, entries, scores, players, ratings }:
   };
 
   let knockout: Ko[] = [];
+  const groupRounds: Match[][][] = [];
   if (t.type === 'round_robin') {
     const ids = seeds.map((e) => e.player_id);
     model.rounds = circleRounds(ids).map((r, i) => r.map(([a, b], j) => make(pairKey('round_robin', a, b), 'round_robin', i, j, `${i + 1}. tur`, a, b)));
@@ -54,8 +55,10 @@ export function buildModel({ tournament: t, entries, scores, players, ratings }:
     for (let no = 0; no < count; no++) {
       const ids = seeds.filter((e) => e.group_no === no).map((e) => e.player_id);
       const name = `${letter(no)} grubu`;
-      const matches = circleRounds(ids).flat().map(([a, b], i) => make(pairKey('group', a, b), 'group', no, i, name, a, b));
-      model.groups.push({ no, name, ids, matches, ...standings(ids, matches, t.id, t.tie_rule), done: matches.length > 0 && matches.every((m) => m.score), table: null });
+      let i = 0;
+      const rounds = circleRounds(ids).map((r) => r.map(([a, b]) => make(pairKey('group', a, b), 'group', no, i++, name, a, b))), matches = rounds.flat();
+      groupRounds.push(rounds);
+      model.groups.push({ no, name, ids, matches, ...standings(ids, matches, t.id, t.tie_rule), done: matches.length > 0 && matches.every((m) => m.score) });
     }
     if (count < 2) model.problem = 'En az 2 grup olmalı.';
     else if (model.groups.some((g) => g.ids.length < MIN_GROUP || g.ids.length > MAX_GROUP)) model.problem = `Her grupta ${MIN_GROUP}–${MAX_GROUP} oyuncu olmalı.`;
@@ -115,9 +118,8 @@ export function buildModel({ tournament: t, entries, scores, players, ratings }:
   model.played = model.matches.filter((m) => m.score).length;
   model.allDone = model.total > 0 && model.played === model.total;
   const ended = (m: Match) => byKey.get(m.key)?.created_at ?? '';
-  model.grid = allocateTables({ matches: model.matches, groups: model.groups.map((g) => g.matches), ko: knockout, tables: t.tables },
+  model.grid = allocateTables({ matches: model.matches, groups: groupRounds, ko: knockout, tables: t.tables },
     model.matches.filter((m) => m.score).sort((a, b) => Date.parse(ended(a)) - Date.parse(ended(b)) || ended(a).localeCompare(ended(b))));
-  model.groups.forEach((g) => { g.table = g.matches.find((m) => !m.planned)?.table ?? null; });
   // Matches that were never played do not belong to a table once the tournament is over.
   if (finished) model.grid = model.grid.map((r) => r.map((m) => (m?.score ? m : null))).filter((r) => r.some(Boolean));
   if (t.status !== 'active' || model.problem) model.matches.forEach((m) => { m.live = false; m.next = false; });

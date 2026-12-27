@@ -24,7 +24,7 @@ function App() {
   return (
     <UserContext.Provider value={{ user, ready }}>
       <header className="top"><div>
-        <Link className="brand" to="/">Turnuva Planlayıcı</Link>
+        <Link className="brand" to="/"><img src="./logo.svg" alt="" width="34" height="34" />Turnuva Planlayıcı</Link>
         <nav aria-label="Ana menü">
           <NavLink to="/" end className={({ isActive }) => (isActive || inTournament ? 'active' : '')}><Icon name="tournaments" />Turnuvalar</NavLink>
           <NavLink to="/oyuncular"><Icon name="players" />Oyuncular</NavLink>

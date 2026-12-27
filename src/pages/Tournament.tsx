@@ -89,7 +89,7 @@ function Stages({ c, reload }: { c: Ctx; reload: () => Promise<void> }) {
       <Segments label="Aşama" value={view} options={[['group', 'Gruplar'], ['main', 'Ana tablo'], ['consolation', 'Teselli']]} onChange={setView} />
       {view === 'group' ? <>
         <div className="groups">{model.groups.map((g) => (
-          <section key={g.no} className="card"><div className="between"><h2>{g.name}</h2><span className="muted">{g.done ? 'Tamamlandı' : t.status === 'finished' ? 'Tamamlanmadı' : g.table === null ? 'Masa bekliyor' : `Masa ${g.table + 1}`}</span></div>
+          <section key={g.no} className="card"><div className="between"><h2>{g.name}</h2><span className="muted">{g.done ? 'Tamamlandı' : t.status === 'finished' ? 'Tamamlanmadı' : `${g.matches.filter((m) => m.score).length} / ${g.matches.length} maç`}</span></div>
             <StandingTable rows={g.rows} model={model} top={g.done || (t.status === 'active' && g.rows.some((r) => r.played)) ? 2 : 0} />
             <div className="two">{g.matches.map((m, i) => <MatchBox key={m.key} m={m} c={c} meta={`${i + 1}. maç`} />)}</div>
             {g.done && <TieNotes ties={g.ties} model={model} />}</section>))}</div>
@@ -137,7 +137,7 @@ function Tables({ c }: { c: Ctx }) {
   return (
     <>
       <h2 className="gap">Masa programı</h2>
-      {t.status === 'active' && !model.allDone && <p className="muted lead">Boşalan masa sıradaki maçı alır{t.type === 'round_robin' && ', turlar sırayla oynanır'}. Soluk görünen maçların masası tahminidir.</p>}
+      {t.status === 'active' && !model.allDone && <p className="muted lead">{t.type === 'round_robin' ? 'Boşalan masa sıradaki maçı alır, turlar sırayla oynanır.' : 'Boşalan masa, en geride kalan grubun sıradaki maçını alır. Gruplar bitince elemeler aynı şekilde dağıtılır.'} Soluk görünen maçların masası tahminidir.</p>}
       {narrow ? <>{t.tables > 1 && <Segments label="Masa" value={shown} options={names.map((n, i) => [i, n])} onChange={setTable} />}
         <ol className="queue">{model.grid.map((r) => r[shown]).filter((m) => m !== null).map((m) => <li key={m.key} className={kind(m)}>{cell(m)}</li>)}</ol></>
         : <div className="scroll"><table className="tables" style={{ minWidth: 60 + t.tables * 260 }}><thead><tr><th style={{ width: 56 }}>Sıra</th>{names.map((n) => <th key={n}>{n}</th>)}</tr></thead>

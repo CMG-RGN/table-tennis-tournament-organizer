@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import AddToPhone from '../components/AddToPhone';
 import { Alert, Dialog, Loading } from '../components/ui';
 import { store } from '../data/store';
 import { useAction, useLive, useUser } from '../hooks';
@@ -29,6 +30,7 @@ export default function Home() {
       {!data ? <Loading error={error} /> : !data.length ? <p className="card">Henüz turnuva yok.</p> : <>
         {open.length > 0 && list(open)}
         {past.length > 0 && <><h2 className="gap">Tamamlananlar</h2>{list(past)}</>}</>}
+      <AddToPhone />
       {del && <Dialog title="Turnuva silinsin mi?" onClose={() => setDel(null)}>
         <p><b>{del.name}</b> ve tüm skorları kalıcı olarak silinir. Bu maçlardan gelen puan değişiklikleri de geri alınır.</p><Alert>{a.error}</Alert>
         <div className="between"><button className="link" onClick={() => setDel(null)}>Vazgeç</button><button className="primary red" disabled={a.busy} onClick={async () => { if (await a.run(() => store.deleteTournament(del.id))) setDel(null); }}>Sil</button></div>

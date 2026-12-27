@@ -15,7 +15,7 @@ export function MatchBox({ m, c, meta }: { m: Match; c: Ctx; meta?: string }) {
       <span className="who">{nameOf(c.model, id, label)}</span>{change != null && <small className={'delta' + (change > 0 ? ' up' : '')}>{signed(change)}</small>}<span className="sets">{sets ?? ''}</span>
     </div>);
   const over = c.t.status === 'finished' && !m.score;
-  const where = over ? 'Oynanmadı' : m.next ? 'Sırada' : m.planned ? (meta ? '' : 'Bekliyor') : meta ? '' : `Masa ${m.table! + 1}`;
+  const where = over ? 'Oynanmadı' : m.next ? 'Sırada' : m.planned ? (meta ? '' : 'Bekliyor') : `Masa ${m.table! + 1}`;
   // The button stretches over the whole box, so the box itself can be tapped.
   return (
     <div className={'match' + (m.live ? ' live' : '')}>

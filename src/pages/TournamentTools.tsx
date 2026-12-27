@@ -24,7 +24,7 @@ export function Settings({ c: { t, model }, onClose, onSaved }: Props) {
       <label>Tarih<input type="date" value={date} min="2000-01-01" max="2100-12-31" onChange={(e) => setDate(e.target.value)} />{isDate(date) && <span className="muted hint">{formatDate(date)}</span>}</label>
       <div className="field"><b id="ayar-masa">Masa sayısı</b><div className="stepper">
         <button disabled={fixed} aria-label="Masa azalt" onClick={() => setTables(Math.max(1, tables - 1))}>−</button><output aria-labelledby="ayar-masa">{tables}</output><button disabled={fixed} aria-label="Masa artır" onClick={() => setTables(Math.min(50, tables + 1))}>+</button></div>
-        <span className="muted">{fixed ? 'Her grup tek masada oynadığı için ilk skordan sonra değiştirilemez.' : 'Değişiklik, sıradaki maçlara hemen uygulanır.'}</span></div>
+        <span className="muted">{fixed ? 'Gruplu turnuvada ilk skordan sonra değiştirilemez.' : 'Değişiklik, sıradaki maçlara hemen uygulanır.'}</span></div>
       <Alert>{a.error}</Alert>
       <div className="between"><button className="link" onClick={onClose}>Vazgeç</button><button className="primary" disabled={a.busy} onClick={save}>Kaydet</button></div>
     </Dialog>

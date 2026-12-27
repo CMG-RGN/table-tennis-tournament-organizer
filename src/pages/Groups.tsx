@@ -40,9 +40,7 @@ export default function Groups({ b, model, editor, reload }: { b: Bundle; model:
         </section>))}</div>
       {can && <label className="addto">Oyuncu ekle<select value="" disabled={a.busy} onChange={(e) => { const p = b.players.find((x) => x.id === e.target.value); if (p) void change(() => store.putEntries(t.id, [{ player_id: p.id, rating_seed: p.rating, group_no: smallest }])); }}>
         <option value="">Kayıtlı oyunculardan seçin</option>{outside.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.rating})</option>)}</select></label>}
-      <h2 className="gap">Masa ataması</h2><p className="muted lead">Tahminidir. Büyük gruplar önce başlar; sıradaki grup, ilk boşalan masaya geçer.</p>
-      <div className="scroll"><table><thead><tr><th>Masa</th><th>Gruplar</th><th className="r">Toplam maç</th></tr></thead><tbody>{Array.from({ length: t.tables }, (_, i) => { const gs = model.groups.filter((g) => g.matches[0]?.table === i).sort((x, y) => (x.matches[0]?.row ?? 0) - (y.matches[0]?.row ?? 0)); return (
-        <tr key={i}><th scope="row">Masa {i + 1}</th><td>{gs.map((g) => `${g.name} (${g.matches.length} maç)`).join(', sonra ') || 'Grup aşamasında boş'}</td><td className="r">{gs.reduce((s, g) => s + g.matches.length, 0)}</td></tr>); })}</tbody></table></div>
+      <p className="muted lead">Maçlar bütün masalara eşit dağıtılır. Boşalan masa, en geride kalan grubun sıradaki maçını alır.</p>
       {editor && t.status === 'draft' && <div className="end"><button className="primary" disabled={bad || a.busy} onClick={async () => { if (await a.run(() => store.updateTournament(t.id, { status: 'active' }))) go(`/turnuva/${t.id}/yapi`); }}>Turnuvayı başlat</button></div>}
       {can && t.status === 'active' && <div className="end"><button className="primary" disabled={bad} onClick={() => go(`/turnuva/${t.id}/yapi`)}>Turnuva yapısına dön</button></div>}
     </>

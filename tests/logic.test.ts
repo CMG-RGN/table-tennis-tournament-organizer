@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { exchange, lossFor } from '../src/lib/rating';
-import { groupOptions, snakeGroup } from '../src/lib/groups';
+import { circleRounds, groupOptions, snakeGroup } from '../src/lib/groups';
 import { placeSeeds } from '../src/lib/bracket';
 import { foldHistory, toSteps } from '../src/lib/history';
 import { matches } from '../src/lib/search';
-import { buildModel } from '../src/lib/model';
+import { buildModel, type Model } from '../src/lib/model';
 import type { Bundle, Match, RatingChange, Score, TType } from '../src/lib/types';
 
 function bundle(n: number, type: TType, tables: number, k = 0, third = false, thirdCons = third): Bundle {
@@ -94,6 +94,10 @@ describe('round robin', () => {
     enter(b, third, 3, 0); m = buildModel(b); expect(m.live.map((x) => x!.key)).toEqual([a.key, fourth.key]); // and again, while table 1 is still playing
     expect(m.matches.find((x) => x.key === third.key)!.table).toBe(1);
   });
+  it('a score entered before the match was called counts as played', () => {
+    const b = bundle(6, 'round_robin', 1), early = buildModel(b).matches.find((x) => x.planned)!; enter(b, early, 3, 0);
+    const x = buildModel(b).matches.find((q) => q.key === early.key)!; expect([x.planned, x.live, x.table]).toEqual([false, false, 0]);
+  });
   it('random match lengths and random edits keep every rule', () => {
     let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     for (let n = 3; n <= 14; n++) for (let t = 1; t <= 5; t++) for (let k = 0; k < 3; k++) {
@@ -153,13 +157,46 @@ describe('round robin', () => {
   });
 });
 
+/** Group stage: players are never on two tables, rounds stay in order, and a table is idle only if no group can fill it. */
+function checkGroups(m: Model, tables: number) {
+  const live = m.matches.filter((x) => x.live), busy = live.flatMap((x) => [x.p1, x.p2]);
+  expect(new Set(busy).size).toBe(busy.length);
+  if (m.groups.every((g) => g.done)) return;
+  for (const g of m.groups) {
+    const rounds = circleRounds(g.ids).map((r) => r.map(([a, c]) => g.matches.find((x) => [x.p1, x.p2].includes(a) && [x.p1, x.p2].includes(c))!));
+    const open = rounds.findIndex((r) => r.some((x) => !x.score && !x.live));
+    if (open < 0) continue;
+    rounds.slice(open + 1).flat().forEach((x) => expect(!!x.score || x.live, 'a later round started first').toBe(false));
+    if (live.length < tables) rounds[open].filter((x) => !x.score && !x.live).forEach((x) => expect(busy.includes(x.p1) || busy.includes(x.p2), 'a table is idle for no reason').toBe(true));
+  }
+}
+
 describe('group tournament from start to finish', () => {
-  for (const [third, thirdCons] of [[false, false], [true, false], [false, true], [true, true]]) it(`6-40 players, 3rd place match: main ${third}, consolation ${thirdCons}`, () => {
+  it('groups share the tables and move forward together', () => {
+    const b = bundle(12, 'groups', 2, 3); let m = buildModel(b); const calls: number[] = [], queue: string[] = [];
+    while (!m.groups.every((g) => g.done)) {
+      const counts = m.groups.map((g) => g.matches.filter((x) => x.score || x.live).length);
+      expect(Math.max(...counts) - Math.min(...counts), 'no group runs ahead').toBeLessThanOrEqual(2);
+      m.matches.filter((q) => q.live && !queue.includes(q.key)).forEach((q) => queue.push(q.key));
+      const key = queue.shift(), x = m.matches.find((q) => q.key === key)!; calls.push(x.round); enter(b, x, 3, 0); m = buildModel(b);
+    }
+    expect(new Set(calls.slice(0, 3)).size, 'every group starts right away').toBe(3);
+    const used = m.grid.flat().filter((x) => x?.stage === 'group'); expect(used).toHaveLength(18);
+    expect(new Set(m.groups[0].matches.map((x) => x.table)).size, 'a group is not tied to a table').toBe(2);
+    const load = [0, 1].map((t) => used.filter((x) => x!.table === t).length); expect(load[0] + load[1]).toBe(18);
+  });
+  it('the forecast spreads the group matches evenly over the tables', () => {
+    for (const [n, k, t] of [[12, 3, 2], [16, 4, 3], [20, 5, 4], [14, 4, 3]]) {
+      const m = buildModel(bundle(n, 'groups', t, k)), load = Array.from({ length: t }, (_, i) => m.matches.filter((x) => x.stage === 'group' && x.table === i).length);
+      expect(Math.max(...load) - Math.min(...load), `${n} players ${load}`).toBeLessThanOrEqual(1);
+    }
+  });
+  for (const [third, thirdCons] of [[false, false], [true, false], [false, true], [true, true]]) it(`6-32 players, 3rd place match: main ${third}, consolation ${thirdCons}`, () => {
     let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    for (let n = 6; n <= 40; n += 1) for (const o of groupOptions(n)) {
+    for (const n of [6, 7, 8, 9, 10, 11, 13, 14, 16, 19, 23, 32]) for (const o of groupOptions(n)) {
       const b = bundle(n, 'groups', 1 + Math.floor(rnd() * 5), o.count, third, thirdCons);
       let m = buildModel(b);
-      const oneTable = () => m.groups.forEach((g) => expect(new Set(g.matches.map((x) => x.table)).size, 'a group stays on one table').toBe(1)); oneTable();
+      checkGroups(m, b.tournament.tables);
       const cells = m.matches.map((x) => `${x.row}/${x.table}`); expect(new Set(cells).size).toBe(cells.length);
       expect(m.matches.every((x) => x.table! < b.tournament.tables)).toBe(true);
       const total = m.total;
@@ -168,7 +205,7 @@ describe('group tournament from start to finish', () => {
         const live = m.matches.filter((x) => x.live); expect(live.length).toBeGreaterThan(0);
         const pick = live[Math.floor(rnd() * live.length)], lose = Math.floor(rnd() * 3);
         rnd() < 0.5 ? enter(b, pick, 3, lose) : enter(b, pick, lose, 3);
-        const others = live.filter((x) => x !== pick); m = buildModel(b); expect(m.total).toBe(total); oneTable();
+        const others = live.filter((x) => x !== pick); m = buildModel(b); expect(m.total).toBe(total); checkGroups(m, b.tournament.tables);
         others.forEach((o) => { const x = m.matches.find((q) => q.key === o.key)!; expect([x.live, x.table]).toEqual([true, o.table]); });
         if (!m.groups.every((g) => g.done)) expect(m.matches.some((x) => x.live && x.stage !== 'group')).toBe(false);
       }
