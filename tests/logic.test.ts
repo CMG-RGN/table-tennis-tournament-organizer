@@ -171,6 +171,55 @@ function checkGroups(m: Model, tables: number) {
   }
 }
 
+describe('who skips a round', () => {
+  /** Plays the groups so that `wins` lists the group winners; everyone else finishes in rating order. */
+  const play = (k: number, n: number, wins: string[] = []) => {
+    const b = bundle(n, 'groups', 2, k), strong = (id: string) => (wins.includes(id) ? -1 : Number(id.slice(1)));
+    buildModel(b).groups.forEach((g) => g.matches.forEach((m) => (strong(m.p1!) < strong(m.p2!) ? enter(b, m, 3, 0) : enter(b, m, 0, 3)))); return b;
+  };
+  const skips = (m: Model, v: 'main' | 'cons' = 'main') => m[v]!.rounds[0].filter((x) => x.bye).map((x) => x.p1).sort();
+  // 3 groups of 4: A = 1, 6, 7, 12 | B = 2, 5, 8, 11 | C = 3, 4, 9, 10. Two of the three group winners skip the quarter final.
+  it('favourites who won their group, highest rating first', () => expect(skips(buildModel(play(3, 12)))).toEqual(['p01', 'p02']));
+  it('a favourite who did not win the group loses the right', () => {
+    expect(skips(buildModel(play(3, 12, ['p06'])))).toEqual(['p02', 'p03']);
+    expect(skips(buildModel(play(3, 12, ['p04', 'p05'])))).toEqual(['p01', 'p04']); // one place left: the higher rated winner
+    expect(skips(buildModel(play(3, 12, ['p04', 'p07'])))).toEqual(['p02', 'p04']);
+  });
+  it('winning as an outsider comes after a lower rated favourite who won', () => {
+    const b = play(3, 12, ['p05', 'p06']); // C was won by its favourite p03, the others by outsiders
+    b.entries.find((e) => e.player_id === 'p03')!.rating_seed = 1945; b.entries.filter((e) => ['p04', 'p09', 'p10'].includes(e.player_id)).forEach((e, i) => { e.rating_seed = 1700 - i; });
+    expect(skips(buildModel(b))).toEqual(['p03', 'p05']);
+  });
+  it('equal ratings: both count as the favourite', () => {
+    const b = play(3, 12, ['p06']); b.entries.find((e) => e.player_id === 'p06')!.rating_seed = 2000;
+    expect(skips(buildModel(b))).toEqual(['p02', 'p06']);
+  });
+  it('later rating changes do not move the bracket, and the names are open until the groups end', () => {
+    const b = play(3, 12), before = skips(buildModel(b)); b.players.forEach((p) => { p.rating = 1000 + Math.round(p.rating * 7) % 900; }); expect(skips(buildModel(b))).toEqual(before);
+    b.scores.pop(); const x = buildModel(b).main!.rounds[0].find((q) => q.bye)!; expect([x.p1, x.l1]).toEqual([null, 'Grup birincisi']);
+  });
+  it('a bracket started under the old rule keeps its pairings', () => {
+    const b = play(3, 12), old = placeSeeds([4, 4, 4], [1, 2]), rows = buildModel(b).groups.map((g) => g.rows), id = (i: number) => rows[old[i]!.group][old[i]!.place - 1].id;
+    const wasBye = old.flatMap((s, i) => (s && !old[i ^ 1] ? [id(i)] : [])).sort(); expect(skips(buildModel(b))).not.toEqual(wasBye);
+    const i = [0, 2, 4, 6].find((x) => old[x] && old[x + 1])!; b.scores.push({ tournament_id: 't', match_key: `main:0:${i / 2}`, stage: 'main', round: 0, slot: i / 2, p1: id(i), p2: id(i + 1), s1: 3, s2: 1, walkover: false, created_at: new Date(clock += 1000).toISOString() });
+    const m = buildModel(b); expect(skips(m)).toEqual(wasBye); expect(m.played).toBe(b.scores.length);
+    for (;;) { const x = buildModel(b).matches.find((q) => !q.score && q.p1 && q.p2); if (!x) break; enter(b, x, 3, 2); expect(skips(buildModel(b))).toEqual(wasBye); }
+    expect(buildModel(b).allDone).toBe(true); expect(buildModel(b).played).toBe(b.scores.length);
+  });
+  it('every size: group-mates only meet in the final, nobody is left out, no first round rematch', () => {
+    let seed = 9; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let n = 6; n <= 32; n++) for (const o of groupOptions(n)) {
+      const m = buildModel(play(o.count, n, Array.from({ length: n }, (_, i) => `p${String(i + 1).padStart(2, '0')}`).filter(() => rnd() < 0.3))), first = m.main!.rounds[0], half = first.length / 2;
+      const where = new Map(first.flatMap((x, i) => [x.p1, x.p2].filter(Boolean).map((p) => [p, i < half]))); expect(where.size).toBe(2 * o.count);
+      m.groups.forEach((g) => expect(where.get(g.rows[0].id)).not.toBe(where.get(g.rows[1].id)));
+      const groupOf = new Map(m.groups.flatMap((g) => g.ids.map((id) => [id, g.no])));
+      m.cons?.rounds[0].filter((x) => !x.bye).forEach((x) => { if (o.count > 2) expect(groupOf.get(x.p1!)).not.toBe(groupOf.get(x.p2!)); });
+      const winners = m.groups.map((g) => g.rows[0].id), skip = skips(m); expect(skip.length).toBe(first.length * 2 - 2 * o.count);
+      if (skip.length >= o.count) expect(winners.every((w) => skip.includes(w))).toBe(true); else expect(skip.every((p) => winners.includes(p!))).toBe(true);
+    }
+  });
+});
+
 describe('group tournament from start to finish', () => {
   it('groups share the tables and move forward together', () => {
     const b = bundle(12, 'groups', 2, 3); let m = buildModel(b); const calls: number[] = [], queue: string[] = [];

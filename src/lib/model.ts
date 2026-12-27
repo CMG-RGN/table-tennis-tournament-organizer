@@ -1,12 +1,12 @@
 import { MAX_GROUP, MIN_GROUP, circleRounds, letter } from './groups';
-import { placeSeeds, roundName } from './bracket';
+import { placeSeeds, roundName, type Seed } from './bracket';
 import { allocateTables, type Ko } from './tables';
 import { standings } from './standings';
 import { THIRD } from './types';
 import type { Bundle, Entry, Id, Match, Player, Ranked, Row, Score, Stage, Tie } from './types';
 
 export interface GroupView { no: number; name: string; ids: Id[]; matches: Match[]; rows: Row[]; ties: Tie[]; done: boolean }
-export interface BracketView { stage: 'main' | 'consolation'; rounds: Match[][]; names: string[]; third: Match | null; canThird: boolean; thirdLocked: boolean; ranking: Ranked[] | null }
+export interface BracketView { stage: 'main' | 'consolation'; rounds: Match[][]; names: string[]; byes: boolean; third: Match | null; canThird: boolean; thirdLocked: boolean; ranking: Ranked[] | null }
 export interface Model {
   seeds: Entry[]; seedOf: Map<Id, number>; player: Map<Id, Player>;
   groups: GroupView[]; rounds: Match[][]; rows: Row[]; ties: Tie[];
@@ -17,6 +17,8 @@ export interface Model {
   tieRule: number;
   problem: string | null;              // if set, the tournament cannot be played like this
 }
+
+const FINISH = ['birincisi', 'ikincisi', 'üçüncüsü', 'dördüncüsü', 'beşincisi'];
 
 export const sortSeeds = (e: Entry[], p: Map<Id, Player>) =>
   [...e].sort((a, b) => b.rating_seed - a.rating_seed || (p.get(a.player_id)?.name ?? '').localeCompare(p.get(b.player_id)?.name ?? '', 'tr'));
@@ -65,9 +67,28 @@ export function buildModel({ tournament: t, entries, scores, players, ratings }:
     const groupMatches = model.groups.flatMap((g) => g.matches);
     const groupsDone = groupMatches.length > 0 && groupMatches.every((m) => m.score);
     const sizes = model.groups.map((g) => g.ids.length);
+    // Who skips a round: better group finish first. Among group winners, those who also had the highest rating
+    // of their group come first, then the higher rating. Ratings are those at the start, so the bracket cannot change later.
+    const rating = (id: Id) => seeds[seedOf.get(id)! - 1].rating_seed;
+    const rank = (g: number, place: number) => {
+      const { ids, rows } = model.groups[g], id = rows[place - 1].id;
+      const upset = place === 1 && ids.some((x) => rating(x) > rating(id)); // the group winner was not its favourite
+      return seedOf.get(id)! + (upset ? seeds.length : 0);
+    };
     const build = (stage: 'main' | 'consolation', places: number[]): BracketView | null => {
-      const slots = placeSeeds(sizes, places);
-      if (slots.filter(Boolean).length < 2) return null;
+      const byLetter = placeSeeds(sizes, places), byes = byLetter.includes(null);
+      if (byLetter.filter(Boolean).length < 2) return null;
+      if (!byes) return lay(stage, byLetter, false);
+      // Until the groups are done nobody knows who skips a round, so only the group finish is shown.
+      if (!groupsDone) return lay(stage, byLetter.map((s) => s && { ...s, label: `Grup ${FINISH[s.place - 1]}` }), true);
+      const ranked = lay(stage, placeSeeds(sizes, places, rank), true);
+      // Brackets started before this rule existed keep their pairings: use whichever fits the scores already entered.
+      const fits = (b: BracketView) => b.rounds.flat().filter((m) => m.score).length;
+      if (fits(ranked) === scores.filter((s) => s.stage === stage && s.round !== THIRD).length) return ranked;
+      const old = lay(stage, byLetter, true);
+      return fits(old) > fits(ranked) ? old : ranked;
+    };
+    const lay = (stage: 'main' | 'consolation', slots: (Seed | null)[], byes: boolean): BracketView => {
       const who = (i: number): [Id | null, string] => {
         const s = slots[i];
         return s ? [groupsDone ? model.groups[s.group].rows[s.place - 1].id : null, s.label] : [null, ''];
@@ -99,7 +120,7 @@ export function buildModel({ tournament: t, entries, scores, players, ratings }:
         const next = rounds[r + 1]?.[Math.floor(i / 2)];
         if (next?.score || (third?.score && r === rounds.length - 2)) m.locked ??= 'Bu skor değiştirilemez. Bu maçın sonucuna bağlı sonraki maç oynandı.';
       }));
-      return { stage, rounds, names, third, canThird, thirdLocked: !!finished || byKey.has(`${stage}:${THIRD}:0`), ranking: rankBracket(rounds, names, finished && !third?.score ? null : third) };
+      return { stage, rounds, names, byes, third, canThird, thirdLocked: !!finished || byKey.has(`${stage}:${THIRD}:0`), ranking: rankBracket(rounds, names, finished && !third?.score ? null : third) };
     };
     model.main = build('main', [1, 2]);
     model.cons = build('consolation', [3, 4, 5]);
