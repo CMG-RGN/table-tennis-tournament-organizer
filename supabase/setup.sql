@@ -5,15 +5,17 @@
 -- Error messages are in Turkish on purpose: the website shows them to its users.
 
 -- ---------- Tables ----------
--- People who may enter data. Everyone else can only watch.
+-- People who may change data. Everyone else can only watch.
+-- admin: everything. scorekeeper: everything except changing player ratings by hand.
 create table public.editors (
-  email text primary key check (email = lower(btrim(email)))
+  email text primary key check (email = lower(btrim(email))),
+  role text not null default 'scorekeeper' constraint editors_role_check check (role in ('admin', 'scorekeeper'))
 );
 
 create table public.players (
   id uuid primary key default gen_random_uuid(),
   name text not null check (length(btrim(name)) between 2 and 60),
-  rating int not null check (rating between 0 and 3500),
+  rating int not null constraint players_rating_check check (rating between -1000 and 6000),  -- hand-entered values: see check_player
   matches int not null default 0 check (matches >= 0),
   wins int not null default 0 check (wins between 0 and matches),
   created_at timestamptz not null default now()
@@ -39,12 +41,8 @@ create table public.tournaments (
 create table public.entries (
   tournament_id uuid not null references public.tournaments on delete cascade,
   player_id uuid not null references public.players on delete restrict,
-  rating_seed int not null,
+  rating_seed int not null,                          -- rating when the tournament was created; keeps seeds and groups fixed
   group_no int check (group_no >= 0),
-  rating_before int,
-  rating_after int,
-  played int,
-  won int,
   primary key (tournament_id, player_id)
 );
 create index on public.entries (player_id);
@@ -61,6 +59,7 @@ create table public.scores (
   s2 int not null,
   walkover boolean not null default false,
   updated_at timestamptz not null default now(),
+  created_at timestamptz not null default clock_timestamp(),  -- order in which matches ended; decides which table becomes free
   primary key (tournament_id, match_key),
   foreign key (tournament_id, p1) references public.entries (tournament_id, player_id),
   foreign key (tournament_id, p2) references public.entries (tournament_id, player_id),
@@ -68,17 +67,22 @@ create table public.scores (
   check (greatest(s1, s2) = 3 and least(s1, s2) between 0 and 2)
 );
 
--- Every rating a player has ever had. Rows are written only by the record_rating trigger.
+-- Every change of every rating. A player's rating is always the sum of these rows.
+-- Written only by the functions below. 'tournament' rows come from versions that rated a whole tournament at once.
 create table public.rating_history (
   id bigint generated always as identity primary key,
   player_id uuid not null references public.players on delete cascade,
   tournament_id uuid references public.tournaments on delete cascade,
-  kind text not null check (kind in ('start', 'manual', 'tournament')),
-  rating int not null,
+  kind text not null constraint rating_history_kind_check check (kind in ('start', 'manual', 'match', 'tournament')),
+  change int not null,
   on_date date not null,
-  check ((kind = 'tournament') = (tournament_id is not null)),
-  unique (player_id, tournament_id)
+  match_key text,
+  opponent_id uuid references public.players on delete cascade,
+  won boolean,
+  constraint rating_history_source_check check ((kind in ('match', 'tournament')) = (tournament_id is not null) and (kind = 'match') = (match_key is not null)),
+  constraint rating_history_match_key unique (player_id, tournament_id, match_key)
 );
+create index rating_history_tournament on public.rating_history (tournament_id, match_key);
 create index on public.rating_history (player_id, id);
 
 -- ---------- Access: everyone reads, only addresses in "editors" can write ----------
@@ -86,7 +90,11 @@ create function public.is_editor() returns boolean
 language sql stable security definer set search_path = '' as $$
   select exists (select 1 from public.editors where email = lower(auth.jwt() ->> 'email'));
 $$;
-grant execute on function public.is_editor() to anon, authenticated;
+create function public.my_role() returns text
+language sql stable security definer set search_path = '' as $$
+  select role from public.editors where email = lower(auth.jwt() ->> 'email');
+$$;
+grant execute on function public.is_editor(), public.my_role() to anon, authenticated;
 
 alter table public.editors enable row level security;
 alter table public.players enable row level security;
@@ -191,7 +199,6 @@ create trigger check_entry before insert or update or delete on public.entries
 
 create function public.check_tournament() returns trigger
 language plpgsql set search_path = '' as $$
-declare other record;
 begin
   if tg_op = 'DELETE' then
     if old.status = 'finished' then raise exception 'Bitmiş turnuva silinemez. Önce yeniden açın.'; end if;
@@ -205,21 +212,8 @@ begin
      and exists (select 1 from public.scores where tournament_id = old.id) then
     raise exception 'Skor girildikten sonra bu ayar değiştirilemez.';
   end if;
-  -- The date of a finished tournament can be corrected as long as the order in which ratings were processed stays true.
-  if old.status = 'finished' and new.status = 'finished' and new.played_on <> old.played_on then
-    if new.played_on > (now() at time zone 'Europe/Istanbul')::date then
-      raise exception 'Bitmiş bir turnuvanın tarihi ileri bir gün olamaz.';
-    end if;
-    select o.name, o.played_on into other from public.tournaments o
-      where o.status = 'finished' and o.id <> old.id
-        and ((o.finished_at < old.finished_at and o.played_on > new.played_on) or (o.finished_at > old.finished_at and o.played_on < new.played_on))
-        and exists (select 1 from public.entries a join public.entries b on b.player_id = a.player_id
-          where a.tournament_id = o.id and b.tournament_id = old.id)
-      order by o.played_on limit 1;
-    if found then
-      raise exception 'Bu tarih seçilemez: aynı oyuncuların "%" turnuvası (%) ile sırası değişir. Puanlar tarih sırasıyla işlendiği için önce turnuvaları yeniden açın.',
-        other.name, to_char(other.played_on, 'DD.MM.YYYY');
-    end if;
+  if new.status = 'finished' and new.played_on <> old.played_on and new.played_on > (now() at time zone 'Europe/Istanbul')::date then
+    raise exception 'Bitmiş bir turnuvanın tarihi ileri bir gün olamaz.';
   end if;
   if (old.status = 'finished') <> (new.status = 'finished') and current_setting('app.finishing', true) is distinct from 'yes' then
     raise exception 'Turnuva yalnızca bitirme işlemiyle kapatılabilir.';
@@ -229,7 +223,7 @@ end $$;
 create trigger check_tournament before update or delete on public.tournaments
   for each row execute function public.check_tournament();
 
--- Keeps the rating chart in step when the date of a finished tournament is corrected.
+-- Keeps the rating chart in step when the date of a tournament is corrected.
 create function public.sync_history_date() returns trigger
 language plpgsql security definer set search_path = '' as $$
 begin
@@ -239,31 +233,50 @@ end $$;
 create trigger sync_history_date after update of played_on on public.tournaments
   for each row when (new.played_on <> old.played_on) execute function public.sync_history_date();
 
--- ---------- Rating history ----------
--- app.rating_source tells why a rating changes: 'finish:<tournament>', 'reopen:<tournament>' or nothing (edited by hand).
+-- ---------- Ratings ----------
+-- While the functions below change ratings, app.rating_source is 'system'. Otherwise a change was made by hand.
+create function public.check_player() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  -- Without an e-mail the change comes from the Supabase dashboard, not from the website.
+  if coalesce(current_setting('app.rating_source', true), '') = 'system' or auth.jwt() ->> 'email' is null then return new; end if;
+  if tg_op = 'INSERT' then
+    new.matches := 0;
+    new.wins := 0;
+    if new.rating <> 1200 and public.my_role() is distinct from 'admin' then
+      raise exception 'Başlangıç puanını yalnızca yöneticiler değiştirebilir.';
+    end if;
+  else
+    if new.matches <> old.matches or new.wins <> old.wins then
+      raise exception 'Maç sayıları elle değiştirilemez.';
+    end if;
+    if new.rating <> old.rating and public.my_role() is distinct from 'admin' then
+      raise exception 'Puanları yalnızca yöneticiler değiştirebilir.';
+    end if;
+  end if;
+  if (tg_op = 'INSERT' or new.rating <> old.rating) and new.rating not between 100 and 3000 then
+    raise exception 'Puan 100 ile 3000 arasında olmalı.';
+  end if;
+  return new;
+end $$;
+create trigger check_player before insert or update on public.players
+  for each row execute function public.check_player();
+
 create function public.record_rating() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare
-  source text := coalesce(current_setting('app.rating_source', true), '');
   today date := (now() at time zone 'Europe/Istanbul')::date;
-  tid uuid;
   latest public.rating_history;
 begin
   if tg_op = 'INSERT' then
-    insert into public.rating_history (player_id, kind, rating, on_date) values (new.id, 'start', new.rating, today);
-  elsif source like 'finish:%' then
-    tid := split_part(source, ':', 2)::uuid;
-    insert into public.rating_history (player_id, tournament_id, kind, rating, on_date)
-      select new.id, tid, 'tournament', new.rating, played_on from public.tournaments where id = tid;
-  elsif source like 'reopen:%' then
-    delete from public.rating_history where player_id = new.id and tournament_id = split_part(source, ':', 2)::uuid;
-  elsif new.rating <> old.rating then
+    insert into public.rating_history (player_id, kind, change, on_date) values (new.id, 'start', new.rating, today);
+  elsif new.rating <> old.rating and coalesce(current_setting('app.rating_source', true), '') <> 'system' then
     -- Correcting a value typed earlier the same day replaces it instead of adding a point.
     select * into latest from public.rating_history where player_id = new.id order by id desc limit 1;
     if latest.kind in ('start', 'manual') and latest.on_date = today then
-      update public.rating_history set rating = new.rating where id = latest.id;
+      update public.rating_history set change = change + new.rating - old.rating where id = latest.id;
     else
-      insert into public.rating_history (player_id, kind, rating, on_date) values (new.id, 'manual', new.rating, today);
+      insert into public.rating_history (player_id, kind, change, on_date) values (new.id, 'manual', new.rating - old.rating, today);
     end if;
   end if;
   return null;
@@ -271,7 +284,90 @@ end $$;
 create trigger record_rating after insert or update of rating on public.players
   for each row execute function public.record_rating();
 
--- ---------- Finish / reopen a tournament (all ratings are written in one transaction) ----------
+-- USATT exchange chart: points the winner takes from the loser.
+create function public.rating_points(winner int, loser int) returns int
+language sql immutable set search_path = '' as $$
+  select case
+    when d <= 12 then 8
+    when d <= 37 then case when fav then 7 else 10 end
+    when d <= 62 then case when fav then 6 else 13 end
+    when d <= 87 then case when fav then 5 else 16 end
+    when d <= 112 then case when fav then 4 else 20 end
+    when d <= 137 then case when fav then 3 else 25 end
+    when d <= 162 then case when fav then 2 else 30 end
+    when d <= 187 then case when fav then 2 else 35 end
+    when d <= 212 then case when fav then 1 else 40 end
+    when d <= 237 then case when fav then 1 else 45 end
+    else case when fav then 0 else 50 end
+  end from (select abs(winner - loser) d, winner > loser fav) x;
+$$;
+
+-- Brings ratings in line with one score: takes back what the match gave before, then applies its current result.
+create function public.sync_match(p_tournament uuid, p_key text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare s public.scores; w uuid; l uuid; rw int; rl int; gain int; loss int; day date;
+begin
+  select * into s from public.scores where tournament_id = p_tournament and match_key = p_key;
+  if found then
+    w := case when s.s1 > s.s2 then s.p1 else s.p2 end;
+    l := case when s.s1 > s.s2 then s.p2 else s.p1 end;
+  end if;
+  -- Always in the same order, so two scorekeepers can never block each other.
+  perform 1 from public.players where id in (w, l) or id in (
+    select player_id from public.rating_history where tournament_id = p_tournament and match_key = p_key) order by id for update;
+  perform set_config('app.rating_source', 'system', true);
+  update public.players p set rating = p.rating - h.change, matches = p.matches - 1, wins = p.wins - h.won::int
+    from public.rating_history h where h.tournament_id = p_tournament and h.match_key = p_key and h.player_id = p.id;
+  if w is null then
+    delete from public.rating_history where tournament_id = p_tournament and match_key = p_key;
+  else
+    delete from public.rating_history where tournament_id = p_tournament and match_key = p_key and player_id not in (w, l);
+    select rating into rw from public.players where id = w;
+    select rating into rl from public.players where id = l;
+    select played_on into day from public.tournaments where id = p_tournament;
+    gain := public.rating_points(rw, rl);
+    loss := case when rl < 100 then least(gain, 3) else gain end;   -- USATT rule for very low ratings
+    update public.players set rating = rating + gain, matches = matches + 1, wins = wins + 1 where id = w;
+    update public.players set rating = rating - loss, matches = matches + 1 where id = l;
+    insert into public.rating_history (player_id, tournament_id, kind, change, on_date, match_key, opponent_id, won)
+      values (w, p_tournament, 'match', gain, day, p_key, l, true), (l, p_tournament, 'match', -loss, day, p_key, w, false)
+      on conflict (player_id, tournament_id, match_key) do update set change = excluded.change, opponent_id = excluded.opponent_id, won = excluded.won;
+  end if;
+  perform set_config('app.rating_source', '', true);
+end $$;
+
+create function public.rate_match() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  -- A corrected set score with the same winner does not change ratings.
+  if tg_op = 'UPDATE' and new.p1 = old.p1 and new.p2 = old.p2 and (new.s1 > new.s2) = (old.s1 > old.s2) then return null; end if;
+  if tg_op = 'DELETE' then
+    perform public.sync_match(old.tournament_id, old.match_key);
+  else
+    perform public.sync_match(new.tournament_id, new.match_key);
+  end if;
+  return null;
+end $$;
+create trigger rate_match after insert or update or delete on public.scores
+  for each row execute function public.rate_match();
+
+-- Deleting an unfinished tournament takes back the ratings of its matches.
+create function public.undo_ratings() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform 1 from public.players where id in (select player_id from public.rating_history where tournament_id = old.id) order by id for update;
+  perform set_config('app.rating_source', 'system', true);
+  update public.players p set rating = p.rating - h.change, matches = p.matches - h.matches, wins = p.wins - h.wins
+    from (select player_id, sum(change)::int change, count(*)::int matches, count(*) filter (where won)::int wins
+      from public.rating_history where tournament_id = old.id and kind = 'match' group by player_id) h where h.player_id = p.id;
+  delete from public.rating_history where tournament_id = old.id;
+  perform set_config('app.rating_source', '', true);
+  return old;
+end $$;
+create trigger undo_ratings before delete on public.tournaments
+  for each row execute function public.undo_ratings();
+
+-- ---------- Finish / reopen a tournament (locks and unlocks its scores) ----------
 create function public.expected_matches(p_id uuid) returns int
 language sql stable set search_path = '' as $$
   -- A knockout bracket has (players - 1) matches, plus the 3rd place match if there is one.
@@ -284,9 +380,9 @@ language sql stable set search_path = '' as $$
   where t.id = p_id;
 $$;
 
-create function public.finish_tournament(p_id uuid, p_result jsonb, p_count int, p_latest timestamptz) returns void
+create function public.finish_tournament(p_id uuid, p_count int, p_latest timestamptz) returns void
 language plpgsql set search_path = '' as $$
-declare x record; t public.tournaments; later text; total int; latest timestamptz;
+declare t public.tournaments; total int; latest timestamptz;
 begin
   if not public.is_editor() then raise exception 'Bu işlem için yetkiniz yok.'; end if;
   select * into t from public.tournaments where id = p_id and status = 'active' for update;
@@ -295,68 +391,51 @@ begin
     raise exception 'Turnuva tarihi ileri bir gün. Bitirmeden önce tarihi düzeltin.';
   end if;
   select count(*), max(updated_at) into total, latest from public.scores where tournament_id = p_id;
-  if total = 0 or total <> p_count or latest <> p_latest
-     or (select count(*) from public.entries where tournament_id = p_id) <> jsonb_array_length(p_result) then
+  if total <> p_count or latest is distinct from p_latest then
     raise exception 'Skorlar az önce değişti. Sayfayı yenileyip tekrar deneyin.';
   end if;
-  if total <> public.expected_matches(p_id) then
+  if total = 0 or total <> public.expected_matches(p_id) then
     raise exception 'Bütün maçlar oynanmadan turnuva bitirilemez.';
   end if;
-  -- Ratings build on each other, so tournaments with shared players must be finished in date order.
-  select o.name into later from public.tournaments o join public.entries e on e.tournament_id = o.id
-    where o.status = 'finished' and o.played_on > t.played_on
-      and e.player_id in (select player_id from public.entries where tournament_id = p_id)
-    order by o.played_on desc, o.finished_at desc limit 1;
-  if later is not null then
-    raise exception 'Bu oyuncuların daha ileri tarihli "%" turnuvası bitirilmiş. Puanlar tarih sırasıyla işlendiği için önce onu yeniden açın.', later;
-  end if;
-  perform set_config('app.rating_source', 'finish:' || p_id, true);
-  for x in select * from jsonb_to_recordset(p_result) as j(id uuid, before int, after int, matches int, wins int) order by id loop
-    update public.players set rating = x.after, matches = matches + x.matches, wins = wins + x.wins
-      where id = x.id and rating = x.before;
-    if not found then raise exception 'Oyuncu puanları az önce değişti. Sayfayı yenileyip tekrar deneyin.'; end if;
-    update public.entries set rating_before = x.before, rating_after = x.after, played = x.matches, won = x.wins
-      where tournament_id = p_id and player_id = x.id;
-    if not found then raise exception 'Oyuncu bu turnuvada değil.'; end if;
-  end loop;
-  perform set_config('app.rating_source', '', true);
   perform set_config('app.finishing', 'yes', true);
   update public.tournaments set status = 'finished', finished_at = clock_timestamp() where id = p_id;
   perform set_config('app.finishing', '', true);
 end $$;
 
 create function public.reopen_tournament(p_id uuid) returns void
-language plpgsql set search_path = '' as $$
-declare x record; ended timestamptz;
+language plpgsql security definer set search_path = '' as $$
+declare s record;
 begin
   if not public.is_editor() then raise exception 'Bu işlem için yetkiniz yok.'; end if;
-  select finished_at into ended from public.tournaments where id = p_id and status = 'finished' for update;
+  perform 1 from public.tournaments where id = p_id and status = 'finished' for update;
   if not found then raise exception 'Turnuva zaten açık.'; end if;
-  if exists (select 1 from public.entries e join public.tournaments t on t.id = e.tournament_id
-      where t.status = 'finished' and t.finished_at > ended
-        and e.player_id in (select player_id from public.entries where tournament_id = p_id)) then
-    raise exception 'Bu oyuncular daha sonra başka bir turnuva bitirdi. Önce o turnuvayı yeniden açın.';
+  -- A tournament from an older version was rated as a whole: replace that with one change per match.
+  if exists (select 1 from public.rating_history where tournament_id = p_id and kind = 'tournament') then
+    perform set_config('app.rating_source', 'system', true);
+    update public.players p set rating = p.rating - h.change,
+        matches = p.matches - (select count(*) from public.scores where tournament_id = p_id and p.id in (p1, p2)),
+        wins = p.wins - (select count(*) from public.scores where tournament_id = p_id and p.id = case when s1 > s2 then p1 else p2 end)
+      from public.rating_history h where h.tournament_id = p_id and h.kind = 'tournament' and h.player_id = p.id;
+    delete from public.rating_history where tournament_id = p_id and kind = 'tournament';
+    perform set_config('app.rating_source', '', true);
+    for s in select match_key from public.scores where tournament_id = p_id order by created_at, match_key loop
+      perform public.sync_match(p_id, s.match_key);
+    end loop;
   end if;
-  perform set_config('app.rating_source', 'reopen:' || p_id, true);
-  for x in select * from public.entries where tournament_id = p_id order by player_id loop
-    update public.players set rating = x.rating_before, matches = matches - x.played, wins = wins - x.won
-      where id = x.player_id and rating = x.rating_after;
-    if not found then raise exception 'Bir oyuncunun puanı sonradan elle değiştirilmiş, turnuva yeniden açılamaz.'; end if;
-  end loop;
-  perform set_config('app.rating_source', '', true);
-  update public.entries set rating_before = null, rating_after = null, played = null, won = null where tournament_id = p_id;
   perform set_config('app.finishing', 'yes', true);
   update public.tournaments set status = 'active', finished_at = null where id = p_id;
   perform set_config('app.finishing', '', true);
 end $$;
 
-revoke execute on function public.expected_matches(uuid), public.finish_tournament(uuid, jsonb, int, timestamptz), public.reopen_tournament(uuid) from public, anon;
-grant execute on function public.expected_matches(uuid), public.finish_tournament(uuid, jsonb, int, timestamptz), public.reopen_tournament(uuid) to authenticated;
+revoke execute on function public.sync_match(uuid, text) from public, anon, authenticated;
+revoke execute on function public.expected_matches(uuid), public.finish_tournament(uuid, int, timestamptz), public.reopen_tournament(uuid) from public, anon;
+grant execute on function public.expected_matches(uuid), public.finish_tournament(uuid, int, timestamptz), public.reopen_tournament(uuid) to authenticated;
 
 -- ---------- Live updates ----------
 alter publication supabase_realtime add table public.players, public.tournaments, public.entries, public.scores, public.rating_history;
 
--- ---------- People who may enter scores (all lowercase, each in its own parentheses) ----------
-insert into public.editors (email) values
-  ('your-address@example.com');
---  Several people:  ('a@example.com'), ('b@example.com');
+-- ---------- People who may change data (all lowercase, each in its own parentheses) ----------
+-- 'admin' can do everything. 'scorekeeper' can do everything except change player ratings by hand.
+insert into public.editors (email, role) values
+  ('your-address@example.com', 'admin');
+--  Several people:  ('a@example.com', 'admin'), ('b@example.com', 'scorekeeper');

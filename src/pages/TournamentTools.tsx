@@ -4,6 +4,7 @@ import { formatDate, isDate } from '../lib/dates';
 import { useAction } from '../hooks';
 import { nameOf, toScore, type Ctx } from '../components/match';
 import { Alert, Dialog } from '../components/ui';
+import type { Bundle } from '../lib/types';
 
 interface Props { c: Ctx; onClose: () => void; onSaved: () => Promise<void> }
 
@@ -23,7 +24,7 @@ export function Settings({ c: { t, model }, onClose, onSaved }: Props) {
       <label>Tarih<input type="date" value={date} min="2000-01-01" max="2100-12-31" onChange={(e) => setDate(e.target.value)} />{isDate(date) && <span className="muted hint">{formatDate(date)}</span>}</label>
       <div className="field"><b id="ayar-masa">Masa sayısı</b><div className="stepper">
         <button disabled={fixed} aria-label="Masa azalt" onClick={() => setTables(Math.max(1, tables - 1))}>−</button><output aria-labelledby="ayar-masa">{tables}</output><button disabled={fixed} aria-label="Masa artır" onClick={() => setTables(Math.min(50, tables + 1))}>+</button></div>
-        <span className="muted">{fixed ? 'Her grup tek masada oynadığı için ilk skordan sonra değiştirilemez.' : 'Değiştirirseniz masa programı yeniden hazırlanır.'}</span></div>
+        <span className="muted">{fixed ? 'Her grup tek masada oynadığı için ilk skordan sonra değiştirilemez.' : 'Değişiklik, sıradaki maçlara hemen uygulanır.'}</span></div>
       <Alert>{a.error}</Alert>
       <div className="between"><button className="link" onClick={onClose}>Vazgeç</button><button className="primary" disabled={a.busy} onClick={save}>Kaydet</button></div>
     </Dialog>
@@ -48,6 +49,19 @@ export function Withdraw({ c: { t, model }, onClose, onSaved }: Props) {
       {t.type === 'groups' && <p className="muted">Oyuncu elemelere de yerleşirse aynı işlemi orada tekrarlayın.</p>}
       <Alert>{a.error}</Alert>
       <div className="between"><button className="link" onClick={onClose}>Vazgeç</button><button className="primary" disabled={!mine.length || a.busy} onClick={save}>Hükmen kaydet</button></div>
+    </Dialog>
+  );
+}
+
+/** Locks or unlocks all scores. Ratings are not affected; they already follow every match. */
+export function FinishDialog({ c: { t }, b, onClose, onSaved }: Props & { b: Bundle }) {
+  const a = useAction(), finishing = t.status === 'active';
+  const run = async () => { if (await a.run(async () => { await (finishing ? store.finish(t.id, b.scores) : store.reopen(t.id)); await onSaved(); })) onClose(); };
+  return (
+    <Dialog title={finishing ? 'Turnuva bitirilsin mi?' : 'Turnuva yeniden açılsın mı?'} onClose={onClose}>
+      <p>{finishing ? 'Skorlar kilitlenir ve turnuva tamamlananlar arasına taşınır.' : 'Skorlar yeniden düzenlenebilir. Değişen maçların puanları da güncellenir.'}</p>
+      <Alert>{a.error}</Alert>
+      <div className="between"><button className="link" onClick={onClose}>Vazgeç</button><button className="primary" disabled={a.busy} onClick={run}>{finishing ? 'Bitir' : 'Yeniden aç'}</button></div>
     </Dialog>
   );
 }

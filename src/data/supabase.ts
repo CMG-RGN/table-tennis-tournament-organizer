@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
-import type { Player, RatingPoint, Score, Tournament, Entry } from '../lib/types';
+import { START_RATING } from '../lib/rating';
+import type { Player, RatingChange, Score, Tournament, Entry } from '../lib/types';
 import type { Store } from './store';
 
 type Err = { code?: string; message: string } | null;
@@ -40,25 +41,26 @@ export function supabaseStore(url: string, key: string): Store {
   return {
     demo: false,
     players,
-    async addPlayer(name, rating) {
+    async addPlayer(name, rating = START_RATING) {
       const { data, error } = await db.from('players').insert({ name: name.trim(), rating }).select('id,name,rating,matches,wins').single();
       check(error); notify(); return data as Player;
     },
     async updatePlayer(id, patch) { touched(await db.from('players').update(patch).eq('id', id).select('id')); },
     async deletePlayer(id) { touched(await db.from('players').delete().eq('id', id).select('id')); },
-    history: (id) => all<RatingPoint>((a, b) => db.from('rating_history').select('*').eq('player_id', id).order('id').range(a, b)),
+    history: (id) => all<RatingChange>((a, b) => db.from('rating_history').select('*').eq('player_id', id).order('id').range(a, b)),
     tournaments: () => all<Tournament>((a, b) => db.from('tournaments').select('*').order('played_on', { ascending: false }).order('created_at', { ascending: false }).order('id').range(a, b)),
     async bundle(id) {
       const { data, error } = await db.from('tournaments').select('*').eq('id', id).maybeSingle();
       if (error?.code === '22P02') return null; // malformed link
       check(error);
       if (!data) return null;
-      const [entries, scores, ps] = await Promise.all([
+      const [entries, scores, ps, ratings] = await Promise.all([
         all<Entry>((a, b) => db.from('entries').select('*').eq('tournament_id', id).order('player_id').range(a, b)),
         all<Score>((a, b) => db.from('scores').select('*').eq('tournament_id', id).order('match_key').range(a, b)),
         players(),
+        all<RatingChange>((a, b) => db.from('rating_history').select('*').eq('tournament_id', id).order('id').range(a, b)),
       ]);
-      return { tournament: data as Tournament, entries, scores, players: ps };
+      return { tournament: data as Tournament, entries, scores, players: ps, ratings };
     },
     async createTournament(t, entries) {
       const { data, error } = await db.from('tournaments').insert(t).select('id').single();
@@ -74,9 +76,9 @@ export function supabaseStore(url: string, key: string): Store {
     async removeEntry(id, player) { touched(await db.from('entries').delete().eq('tournament_id', id).eq('player_id', player).select('player_id')); },
     async saveScores(s) { touched(await db.from('scores').upsert(s, { onConflict: 'tournament_id,match_key' }).select('match_key')); },
     async deleteScore(id, k) { touched(await db.from('scores').delete().eq('tournament_id', id).eq('match_key', k).select('match_key')); },
-    async finish(id, result, scores) {
+    async finish(id, scores) {
       const latest = scores.map((s) => s.updated_at!).sort((a, b) => Date.parse(a) - Date.parse(b) || (a < b ? -1 : 1)).at(-1);
-      check((await db.rpc('finish_tournament', { p_id: id, p_result: result, p_count: scores.length, p_latest: latest })).error);
+      check((await db.rpc('finish_tournament', { p_id: id, p_count: scores.length, p_latest: latest })).error);
     },
     async reopen(id) { check((await db.rpc('reopen_tournament', { p_id: id })).error); },
     subscribe(cb) {
@@ -93,8 +95,8 @@ export function supabaseStore(url: string, key: string): Store {
       let alive = true;
       const read = async (email?: string) => {
         if (!email) return cb(null);
-        const { data } = await db.rpc('is_editor');
-        if (alive) cb({ email, editor: data === true });
+        const { data } = await db.rpc('my_role');
+        if (alive) cb({ email, editor: !!data, admin: data === 'admin' });
       };
       // Awaiting inside this event can deadlock the client, so it is deferred.
       const { data } = db.auth.onAuthStateChange((_e, s) => { setTimeout(() => { if (alive) void read(s?.user.email); }, 0); });

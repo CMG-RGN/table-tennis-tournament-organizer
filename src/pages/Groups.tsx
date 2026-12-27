@@ -24,8 +24,8 @@ export default function Groups({ b, model, editor, reload }: { b: Bundle; model:
   const options = groupOptions(model.seeds.length);
   return (
     <>
-      <div className="between head"><div><h1>{editor && can ? 'Grupları düzenle' : 'Gruplar'}</h1><p className="lead">{t.name}, <TournamentDate t={t} editor={editor} onSaved={reload} />. {can ? 'Oyuncular puan sırasına göre S düzeninde dağıtıldı. Sürükleyerek ya da listeden grup değiştirebilirsiniz.' : b.scores.length ? 'Skor girildikten sonra gruplar değiştirilemez.' : ''}</p></div>
-        {can && <div className="tabs"><select aria-label="Grup sayısını değiştir" className="auto" disabled={a.busy || !options.length} value="" onChange={(e) => reset(+e.target.value)}><option value="">Grup sayısını değiştir</option>{options.map((o) => <option key={o.count} value={o.count}>{o.count} grup ({o.sizes.join(' + ')})</option>)}</select>
+      <div className="title"><h1>{editor && can ? 'Grupları düzenle' : 'Gruplar'}</h1><p className="muted">{t.name}, <TournamentDate t={t} editor={editor} onSaved={reload} /></p><p className="muted lead">{can ? 'Oyuncular puan sırasına göre S düzeninde dağıtıldı. Listeden seçerek ya da sürükleyerek grup değiştirebilirsiniz.' : b.scores.length ? 'Skor girildikten sonra gruplar değiştirilemez.' : ''}</p>
+        {can && <div className="row"><select aria-label="Grup sayısını değiştir" className="auto" disabled={a.busy || !options.length} value="" onChange={(e) => reset(+e.target.value)}><option value="">Grup sayısını değiştir</option>{options.map((o) => <option key={o.count} value={o.count}>{o.count} grup ({o.sizes.join(' + ')})</option>)}</select>
           <button className="secondary" disabled={a.busy || count < 1} onClick={() => reset()}>Puana göre yeniden dağıt</button></div>}</div>
       <Alert>{a.error}</Alert>{model.problem && <Alert>{model.problem}</Alert>}
       <div className="draft">{model.groups.map((g) => (
@@ -40,11 +40,11 @@ export default function Groups({ b, model, editor, reload }: { b: Bundle; model:
         </section>))}</div>
       {can && <label className="addto">Oyuncu ekle<select value="" disabled={a.busy} onChange={(e) => { const p = b.players.find((x) => x.id === e.target.value); if (p) void change(() => store.putEntries(t.id, [{ player_id: p.id, rating_seed: p.rating, group_no: smallest }])); }}>
         <option value="">Kayıtlı oyunculardan seçin</option>{outside.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.rating})</option>)}</select></label>}
-      <h2 className="gap">Masa ataması</h2>
-      <div className="scroll"><table><thead><tr><th>Masa</th><th>Gruplar</th><th className="r">Toplam maç</th></tr></thead><tbody>{Array.from({ length: t.tables }, (_, i) => { const gs = model.groups.filter((g) => g.table === i).sort((x, y) => (x.matches[0]?.row ?? 0) - (y.matches[0]?.row ?? 0)); return (
+      <h2 className="gap">Masa ataması</h2><p className="muted lead">Tahminidir. Büyük gruplar önce başlar; sıradaki grup, ilk boşalan masaya geçer.</p>
+      <div className="scroll"><table><thead><tr><th>Masa</th><th>Gruplar</th><th className="r">Toplam maç</th></tr></thead><tbody>{Array.from({ length: t.tables }, (_, i) => { const gs = model.groups.filter((g) => g.matches[0]?.table === i).sort((x, y) => (x.matches[0]?.row ?? 0) - (y.matches[0]?.row ?? 0)); return (
         <tr key={i}><th scope="row">Masa {i + 1}</th><td>{gs.map((g) => `${g.name} (${g.matches.length} maç)`).join(', sonra ') || 'Grup aşamasında boş'}</td><td className="r">{gs.reduce((s, g) => s + g.matches.length, 0)}</td></tr>); })}</tbody></table></div>
-      {editor && t.status === 'draft' && <div className="end"><button className="primary big" disabled={bad || a.busy} onClick={async () => { if (await a.run(() => store.updateTournament(t.id, { status: 'active' }))) go(`/turnuva/${t.id}/yapi`); }}>Turnuvayı başlat</button></div>}
-      {can && t.status === 'active' && <div className="end"><button className="primary big" disabled={bad} onClick={() => go(`/turnuva/${t.id}/yapi`)}>Turnuva yapısına dön</button></div>}
+      {editor && t.status === 'draft' && <div className="end"><button className="primary" disabled={bad || a.busy} onClick={async () => { if (await a.run(() => store.updateTournament(t.id, { status: 'active' }))) go(`/turnuva/${t.id}/yapi`); }}>Turnuvayı başlat</button></div>}
+      {can && t.status === 'active' && <div className="end"><button className="primary" disabled={bad} onClick={() => go(`/turnuva/${t.id}/yapi`)}>Turnuva yapısına dön</button></div>}
     </>
   );
 }

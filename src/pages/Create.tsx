@@ -31,9 +31,9 @@ export default function Create() {
   });
   return (
     <>
-      <h1>Yeni turnuva oluştur</h1>
-      <div className="cols">
-        <section className="card" style={{ flex: '1 1 300px' }}>
+      <h1>Yeni turnuva</h1>
+      <div className="cols create">
+        <section className="card">
           <h2>Kayıtlı oyuncular</h2>
           <input type="search" aria-label="Oyuncu ara" placeholder="Oyuncu ara" value={q} onChange={(e) => setQ(e.target.value)} />
           <div className="picker">{data.filter((p) => matches(p.name, q)).map((p) => (
@@ -42,13 +42,13 @@ export default function Create() {
           <h3>Yeni oyuncu kaydet</h3>
           <NewPlayer onAdded={(p) => setSel((s) => new Set(s).add(p.id))} />
         </section>
-        <section className="card" style={{ flex: '1 1 280px' }}>
+        <section className="card">
           <div className="between"><h2>Seçilenler</h2><b className="blue">{n} oyuncu</b></div>
           {!n && <p className="muted">Listeden oyuncu seçin. Burada puan sırasıyla görünürler.</p>}
           <ol className="ranked">{picked.map((p, i) => (
             <li key={p.id}><b className="blue num">{i + 1}</b><span className="who">{p.name}</span><span>{p.rating}</span><button className="x" aria-label={`${p.name} oyuncusunu çıkar`} onClick={() => toggle(p.id)}>×</button></li>))}</ol>
         </section>
-        <section className="card" style={{ flex: '1.35 1 360px' }}>
+        <section className="card">
           <label>Turnuva adı<input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} /></label>
           <label>Tarih<input type="date" value={date} min="2000-01-01" max="2100-12-31" onChange={(e) => setDate(e.target.value)} />{isDate(date) && <span className="muted hint">{formatDate(date)}</span>}</label>
           <div className="field"><b id="masa-l">Masa sayısı</b><div className="stepper">
@@ -73,8 +73,8 @@ export default function Create() {
               <label className="check"><input type="checkbox" checked={thirdCons && consOk} disabled={!consOk} onChange={() => setThirdCons(!thirdCons)} /><span><b>Teselli tablosunda oynansın</b>{chosen && !consOk && 'Tesellide en az 4 oyuncu olmalı.'}</span></label>
               <span className="muted">Bu seçimler turnuva sırasında değiştirilebilir.</span></fieldset>
           </>}
-          <Alert>{a.error}</Alert>
-          <button className="primary big" disabled={a.busy} onClick={create}>{type === 'groups' ? 'Grupları oluştur' : 'Turnuvayı başlat'}</button>
+          <div className="cta"><Alert>{a.error}</Alert><span>{n} oyuncu{type === 'groups' && chosen && `, ${chosen.count} grup`}</span>
+            <button className="primary" disabled={a.busy} onClick={create}>{type === 'groups' ? 'Grupları oluştur' : 'Turnuvayı başlat'}</button></div>
         </section>
       </div>
     </>

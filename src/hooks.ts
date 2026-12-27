@@ -38,3 +38,15 @@ export function useAction() {
   };
   return { busy, error, setError, run };
 }
+
+/** True on phone-sized screens. */
+export function useNarrow() {
+  const query = '(max-width: 719px)';
+  const [narrow, setNarrow] = useState(() => matchMedia(query).matches);
+  useEffect(() => {
+    const m = matchMedia(query), f = () => setNarrow(m.matches);
+    m.addEventListener('change', f); f();
+    return () => m.removeEventListener('change', f);
+  }, []);
+  return narrow;
+}

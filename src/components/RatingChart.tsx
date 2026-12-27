@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { formatDay } from '../lib/dates';
-import type { Point } from '../lib/history';
+import type { Step } from '../lib/history';
+import { signed } from './ui';
 
-const H = 300, TOP = 20, BOTTOM = 34, LEFT = 48, RIGHT = 56;
+const H = 280, TOP = 20, BOTTOM = 34, LEFT = 44, RIGHT = 52;
 
 /** Round axis steps: 10, 20, 50, 100... */
 function yTicks(lo: number, hi: number): number[] {
@@ -12,7 +13,7 @@ function yTicks(lo: number, hi: number): number[] {
   for (let v = Math.floor(lo / step) * step; ; v += step) { out.push(v); if (v >= hi) return out; }
 }
 
-export default function RatingChart({ points, label, name }: { points: Point[]; label: (p: Point) => string; name: string }) {
+export default function RatingChart({ points, label, name }: { points: Step[]; label: (p: Step) => string; name: string }) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0), [active, setActive] = useState<number | null>(null);
   useEffect(() => {
@@ -56,7 +57,7 @@ export default function RatingChart({ points, label, name }: { points: Point[]; 
         {active === null && <text x={xy[last][0] + 11} y={xy[last][1] + 5} className="end-label">{points[last].rating}</text>}
       </svg>}
       {now && <div className="tip" role="status" style={{ left: Math.min(Math.max(xy[active!][0], 105), width - 105), top: xy[active!][1] < 110 ? xy[active!][1] + 16 : xy[active!][1] - 94 }}>
-        <b>{now.rating}{now.change ? <span> ({now.change > 0 ? '+' : '−'}{Math.abs(now.change)})</span> : null}</b><span>{label(now)}</span><span>{formatDay(Math.floor(now.x))}</span></div>}
+        <b>{now.rating}{now.kind !== 'start' ? <span> ({signed(now.change)})</span> : null}</b><span>{label(now)}</span><span>{formatDay(now.day)}</span></div>}
     </div>
   );
 }

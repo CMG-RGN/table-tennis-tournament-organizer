@@ -22,15 +22,23 @@ Every push to `main` is tested and deployed by GitHub Actions.
 | `src/config.ts` | Supabase URL and publishable key. If empty, the site runs in demo mode. |
 | `supabase/setup.sql` | Database for a new Supabase project. Run once in the SQL Editor. |
 | `supabase/update.sql` | Upgrades an existing database and keeps its data. |
-| `src/lib/rating.ts` | USATT ratings |
+| `src/lib/rating.ts` | USATT exchange chart (the database applies it in `rating_points`) |
 | `src/lib/groups.ts` | Snake seeding into groups |
 | `src/lib/standings.ts` | Rankings and tie-breaks |
-| `src/lib/schedule.ts` | Round order and tables for round robins |
+| `src/lib/tables.ts` | Gives matches to tables as they become free |
 | `src/lib/bracket.ts` | Knockout seeding |
 | `src/lib/model.ts` | Builds the whole tournament from entries and scores |
 
-Only players, entries and scores are stored. Standings, brackets and the table plan are always computed from them.
+Standings, brackets and tables are never stored; they are computed from entries and scores.
 
-## Adding a scorekeeper
+Ratings change after every match. The database does this itself in the same transaction as the score, and keeps every change in `rating_history`. A player's rating is always the sum of those rows, so editing or deleting a score takes back exactly what it gave.
+
+## People who may change data
+| Role | Rights |
+|---|---|
+| `admin` | Everything |
+| `scorekeeper` | Everything except changing ratings by hand; new players start at 1200 |
+
+To add someone:
 1. Supabase > Authentication > Users > Add user, with auto-confirm on.
-2. In the SQL Editor: `insert into public.editors (email) values ('person@example.com');` (lowercase)
+2. In the SQL Editor (lowercase address): `insert into public.editors (email, role) values ('person@example.com', 'scorekeeper');`

@@ -10,7 +10,7 @@ import { Alert, Dialog } from './ui';
 export default function TournamentDate({ t, editor, onSaved }: { t: Tournament; editor: boolean; onSaved: () => Promise<void> }) {
   const [open, setOpen] = useState(false);
   return (
-    <>{formatDate(t.played_on)}{editor && <> <button className="link" onClick={() => setOpen(true)}>Tarihi değiştir</button></>}
+    <>{formatDate(t.played_on)}{editor && <> <button className="link" onClick={() => setOpen(true)} aria-label="Tarihi değiştir">Değiştir</button></>}
       {open && createPortal(<ChangeDate t={t} onClose={() => setOpen(false)} onSaved={onSaved} />, document.body)}</>
   );
 }

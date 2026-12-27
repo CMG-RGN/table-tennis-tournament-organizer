@@ -1,17 +1,18 @@
 import { MAX_GROUP, MIN_GROUP, circleRounds, letter } from './groups';
 import { placeSeeds, roundName } from './bracket';
-import { planTours } from './schedule';
+import { allocateTables, type Ko } from './tables';
 import { standings } from './standings';
 import { THIRD } from './types';
 import type { Bundle, Entry, Id, Match, Player, Ranked, Row, Score, Stage, Tie } from './types';
 
-export interface GroupView { no: number; name: string; ids: Id[]; matches: Match[]; rows: Row[]; ties: Tie[]; done: boolean; table: number }
+export interface GroupView { no: number; name: string; ids: Id[]; matches: Match[]; rows: Row[]; ties: Tie[]; done: boolean; table: number | null }
 export interface BracketView { stage: 'main' | 'consolation'; rounds: Match[][]; names: string[]; third: Match | null; canThird: boolean; thirdLocked: boolean; ranking: Ranked[] | null }
 export interface Model {
   seeds: Entry[]; seedOf: Map<Id, number>; player: Map<Id, Player>;
   groups: GroupView[]; rounds: Match[][]; rows: Row[]; ties: Tie[];
   main: BracketView | null; cons: BracketView | null;
   matches: Match[]; grid: (Match | null)[][];
+  live: (Match | null)[];                // what each table is playing now
   total: number; played: number; allDone: boolean;
   tieRule: number;
   problem: string | null;              // if set, the tournament cannot be played like this
@@ -22,30 +23,31 @@ export const sortSeeds = (e: Entry[], p: Map<Id, Player>) =>
 
 const pairKey = (stage: Stage, a: Id, b: Id) => `${stage}:${[a, b].sort().join(':')}`;
 
-export function buildModel({ tournament: t, entries, scores, players }: Bundle): Model {
+export function buildModel({ tournament: t, entries, scores, players, ratings }: Bundle): Model {
   const player = new Map(players.map((p) => [p.id, p]));
   const seeds = sortSeeds(entries, player);
   const seedOf = new Map(seeds.map((e, i) => [e.player_id, i + 1]));
+  const changes = new Map(ratings.map((r) => [`${r.match_key}${r.player_id}`, r.change]));
   const byKey = new Map(scores.map((s) => [s.match_key, s]));
   const finished = t.status === 'finished' ? 'Turnuva bitirildi, skorlar kilitli.' : null;
 
   const make = (key: string, stage: Stage, round: number, slot: number, title: string, p1: Id | null, p2: Id | null, l1 = '', l2 = ''): Match => {
-    const m: Match = { key, stage, round, slot, title, p1, p2, l1, l2, bye: false, score: null, winner: null, loser: null, locked: finished, table: null, row: null, live: false, next: false };
+    const m: Match = { key, stage, round, slot, title, p1, p2, l1, l2, bye: false, score: null, winner: null, loser: null, locked: finished, table: null, row: null, planned: true, live: false, next: false, change1: null, change2: null };
     applyScore(m, byKey.get(key));
+    if (m.score) { m.change1 = changes.get(key + p1) ?? null; m.change2 = changes.get(key + p2) ?? null; }
     return m;
   };
   const model: Model = {
     seeds, seedOf, player, groups: [], rounds: [], rows: [], ties: [], main: null, cons: null,
-    matches: [], grid: [], total: 0, played: 0, allDone: false, tieRule: t.tie_rule ?? 2, problem: null,
+    matches: [], grid: [], live: [], total: 0, played: 0, allDone: false, tieRule: t.tie_rule ?? 2, problem: null,
   };
 
+  let knockout: Ko[] = [];
   if (t.type === 'round_robin') {
     const ids = seeds.map((e) => e.player_id);
     model.rounds = circleRounds(ids).map((r, i) => r.map(([a, b], j) => make(pairKey('round_robin', a, b), 'round_robin', i, j, `${i + 1}. tur`, a, b)));
     model.matches = model.rounds.flat();
     Object.assign(model, standings(ids, model.matches, t.id, t.tie_rule));
-    const plan = planTours(ids.length, t.tables);
-    model.rounds = model.rounds.map((r, i) => r.map((m, j) => Object.assign(m, plan[i][j])).sort(byPlan));
     if (ids.length < 2) model.problem = 'Turnuva için en az 2 oyuncu gerekir.';
   } else {
     const count = Math.max(0, ...entries.map((e) => (e.group_no ?? -1) + 1));
@@ -53,7 +55,7 @@ export function buildModel({ tournament: t, entries, scores, players }: Bundle):
       const ids = seeds.filter((e) => e.group_no === no).map((e) => e.player_id);
       const name = `${letter(no)} grubu`;
       const matches = circleRounds(ids).flat().map(([a, b], i) => make(pairKey('group', a, b), 'group', no, i, name, a, b));
-      model.groups.push({ no, name, ids, matches, ...standings(ids, matches, t.id, t.tie_rule), done: matches.length > 0 && matches.every((m) => m.score), table: 0 });
+      model.groups.push({ no, name, ids, matches, ...standings(ids, matches, t.id, t.tie_rule), done: matches.length > 0 && matches.every((m) => m.score), table: null });
     }
     if (count < 2) model.problem = 'En az 2 grup olmalı.';
     else if (model.groups.some((g) => g.ids.length < MIN_GROUP || g.ids.length > MAX_GROUP)) model.problem = `Her grupta ${MIN_GROUP}–${MAX_GROUP} oyuncu olmalı.`;
@@ -103,17 +105,21 @@ export function buildModel({ tournament: t, entries, scores, players }: Bundle):
     if (scores.some((s) => s.stage === 'main' || s.stage === 'consolation'))
       groupMatches.forEach((m) => { m.locked ??= 'Bu skor değiştirilemez. Eleme maçları başladı.'; });
     model.matches = [...groupMatches, ...ko];
-    planGroups(model.groups, t.tables);
-    planKnockout(brackets, t.tables, Math.max(0, ...groupMatches.map((m) => m.row! + 1)));
+    knockout = brackets.flatMap((b) => [
+      ...b.rounds.flatMap((ms, r) => ms.filter((m) => !m.bye).map((match) => ({
+        match, priority: priority(b.rounds.length - r, match), feeders: r ? [0, 1].map((k) => b.rounds[r - 1][2 * match.slot + k]).filter((m) => !m.bye) : [] }))),
+      ...(b.third ? [{ match: b.third, priority: priority(1.5, b.third), feeders: b.rounds[b.rounds.length - 2] }] : [])]);
   }
 
   model.total = model.matches.length;
   model.played = model.matches.filter((m) => m.score).length;
   model.allDone = model.total > 0 && model.played === model.total;
-  const rows = Math.max(0, ...model.matches.map((m) => m.row! + 1));
-  model.grid = Array.from({ length: rows }, () => Array(t.tables).fill(null));
-  model.matches.forEach((m) => { model.grid[m.row!][m.table!] = m; });
-  if (t.status === 'active' && !model.problem) markLive(model.grid, t.tables);
+  const ended = (m: Match) => byKey.get(m.key)?.created_at ?? '';
+  model.grid = allocateTables({ matches: model.matches, groups: model.groups.map((g) => g.matches), ko: knockout, tables: t.tables },
+    model.matches.filter((m) => m.score).sort((a, b) => Date.parse(ended(a)) - Date.parse(ended(b)) || ended(a).localeCompare(ended(b))));
+  model.groups.forEach((g) => { g.table = g.matches.find((m) => !m.planned)?.table ?? null; });
+  if (t.status !== 'active' || model.problem) model.matches.forEach((m) => { m.live = false; m.next = false; });
+  model.live = Array.from({ length: t.tables }, (_, table) => model.matches.find((m) => m.live && m.table === table) ?? null);
   return model;
 }
 
@@ -141,53 +147,5 @@ function rankBracket(rounds: Match[][], names: string[], third: Match | null): R
   return out.map((x, i) => ({ rank: i + 1, ...x }));
 }
 
-const byPlan = (a: Match, b: Match) => a.row! - b.row! || a.table! - b.table!;
-
-/** Each group stays on one table. Larger groups first; the next group goes to the table with the fewest matches. */
-export function planGroups(groups: { no: number; matches: Match[]; table: number }[], tables: number) {
-  const load = Array<number>(tables).fill(0);
-  [...groups].sort((a, b) => b.matches.length - a.matches.length || a.no - b.no).forEach((g) => {
-    const t = load.indexOf(Math.min(...load));
-    g.table = t;
-    g.matches.forEach((m) => { m.table = t; m.row = load[t]++; });
-  });
-}
-
-/** After the groups, both brackets run side by side on the same tables. */
-function planKnockout(brackets: BracketView[], tables: number, start: number) {
-  const list = brackets.flatMap((b) => b.rounds.flatMap((ms, r) => ms.filter((m) => !m.bye).map((m) => ({
-    m, left: b.rounds.length - r, deps: r ? [0, 1].map((k) => b.rounds[r - 1][2 * m.slot + k]).filter((c) => !c.bye) : [] }))));
-  const used = new Map<number, number>();
-  const put = (m: Match, row: number) => { const n = used.get(row) ?? 0; m.row = row; m.table = n; used.set(row, n + 1); };
-  for (let row = start; list.some((x) => x.m.row === null); row++) {
-    const ready = list.filter((x) => x.m.row === null && x.deps.every((d) => d.row !== null && d.row < row))
-      .sort((a, b) => b.left - a.left || (a.m.stage === b.m.stage ? a.m.slot - b.m.slot : a.m.stage === 'main' ? -1 : 1));
-    ready.slice(0, tables).forEach((x) => put(x.m, row));
-  }
-  brackets.forEach((b) => {
-    if (!b.third) return;
-    let row = Math.max(...b.rounds[b.rounds.length - 2].map((m) => m.row!)) + 1;
-    while ((used.get(row) ?? 0) >= tables) row++;
-    put(b.third, row);
-  });
-}
-
-/**
- * Which matches are being played? On every table the next unplayed match, if its players are free.
- * In a round robin no round starts before every match of the earlier rounds has started.
- * In the knockout stage a table skips ahead when the players of its next match are not known yet.
- */
-function markLive(grid: (Match | null)[][], tables: number) {
-  const busy = new Set<Id>();
-  const all = grid.flat().filter((m) => m !== null);
-  const ko = (m: Match) => m.stage === 'main' || m.stage === 'consolation';
-  const free = (m: Match) => !!m.p1 && !!m.p2 && !busy.has(m.p1) && !busy.has(m.p2)
-    && (m.stage !== 'round_robin' || all.every((x) => x.round >= m.round || x.score || x.live));
-  const queues = Array.from({ length: tables }, (_, t) => grid.map((r) => r[t]).filter((m): m is Match => !!m && !m.score))
-    .filter((q) => q.length).sort((a, b) => byPlan(a[0], b[0]) || a[0].round - b[0].round);
-  if (queues.every((q) => q[0].stage === 'round_robin')) queues.sort((a, b) => a[0].round - b[0].round || byPlan(a[0], b[0]));
-  for (const q of queues) {
-    const m = ko(q[0]) ? q.find(free) : free(q[0]) ? q[0] : undefined;
-    if (m) { m.live = true; busy.add(m.p1!); busy.add(m.p2!); } else q[0].next = true;
-  }
-}
+/** Earlier rounds first. The main bracket goes first, except that its final is saved for last. */
+const priority = (roundsLeft: number, m: Match) => roundsLeft * 10 + ((m.stage === 'main') === (roundsLeft > 1.5) ? 1 : 0) - m.slot / 1000;
