@@ -7,6 +7,7 @@ import { formatDate } from '../lib/dates';
 import type { Tournament } from '../lib/types';
 
 const STATUS = { draft: 'Hazırlanıyor', active: 'Devam ediyor', finished: 'Tamamlandı' };
+const status = (t: Tournament) => (t.ended_early ? 'Erken bitirildi' : STATUS[t.status]);
 export default function Home() {
   const { data, error } = useLive(() => store.tournaments(), []);
   const { user } = useUser();
@@ -17,8 +18,8 @@ export default function Home() {
       <li key={t.id}>
         <Link to={`/turnuva/${t.id}/${t.status === 'draft' ? 'gruplar' : t.status === 'finished' ? 'sonuclar' : 'yapi'}`}>
           <time dateTime={t.played_on}><b>{formatDate(t.played_on, { day: 'numeric' })}</b>{formatDate(t.played_on, { month: 'short' })} {t.played_on.slice(0, 4)}</time>
-          <span className="who"><b>{t.name}</b><span className="muted">{t.type === 'groups' ? 'Gruplu' : 'Herkes herkesle'}, {t.tables} masa</span></span>
-          <span className={'status ' + t.status}>{STATUS[t.status]}</span></Link>
+          <span className="who"><b>{t.name}</b><span className="muted">{t.type === 'groups' ? 'Gruplu' : 'Herkes herkesle'}</span><span className="muted">{t.tables} masa</span></span>
+          <span className={'status ' + t.status}>{status(t)}</span></Link>
         {user?.editor && t.status !== 'finished' && <button className="x" aria-label={`${t.name} sil`} onClick={() => setDel(t)}>×</button>}
       </li>))}</ul>);
   const open = data?.filter((t) => t.status !== 'finished') ?? [], past = data?.filter((t) => t.status === 'finished') ?? [];

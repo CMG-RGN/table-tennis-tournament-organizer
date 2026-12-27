@@ -37,7 +37,7 @@ Ratings change after every match. The database does this itself in the same tran
 | Role | Rights |
 |---|---|
 | `admin` | Everything |
-| `scorekeeper` | Everything except changing ratings by hand; new players start at 1200 |
+| `scorekeeper` | Everything except changing ratings by hand and deleting history; new players start at 1200 |
 
 To add someone:
 1. Supabase > Authentication > Users > Add user, with auto-confirm on.

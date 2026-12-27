@@ -14,14 +14,15 @@ export function MatchBox({ m, c, meta }: { m: Match; c: Ctx; meta?: string }) {
     <div className={'side' + (id && m.winner === id ? ' win' : '') + (!id || m.loser === id ? ' dim' : '')}>
       <span className="who">{nameOf(c.model, id, label)}</span>{change != null && <small className={'delta' + (change > 0 ? ' up' : '')}>{signed(change)}</small>}<span className="sets">{sets ?? ''}</span>
     </div>);
-  const where = m.next ? 'Sırada' : m.planned ? (meta ? '' : 'Bekliyor') : meta ? '' : `Masa ${m.table! + 1}`;
+  const over = c.t.status === 'finished' && !m.score;
+  const where = over ? 'Oynanmadı' : m.next ? 'Sırada' : m.planned ? (meta ? '' : 'Bekliyor') : meta ? '' : `Masa ${m.table! + 1}`;
   // The button stretches over the whole box, so the box itself can be tapped.
   return (
     <div className={'match' + (m.live ? ' live' : '')}>
       {line(m.p1, m.l1, m.score?.s1, m.change1)}{line(m.p2, m.l2, m.score?.s2, m.change2)}
       <div className="foot">
         <span className="who">{m.live ? <b className="now">Masa {m.table! + 1}, oynanıyor</b> : [meta, meta ? where.toLocaleLowerCase('tr') : where, m.score?.walkover ? 'hükmen' : ''].filter(Boolean).join(', ')}</span>
-        {c.canEdit && m.p1 && m.p2 && <button className={'link stretch' + (m.locked ? ' locked' : '')} onClick={() => c.open(m)}>{m.locked ? 'Kilitli' : m.score ? 'Düzenle' : 'Skor gir'}</button>}
+        {c.canEdit && !over && m.p1 && m.p2 && <button className={'link stretch' + (m.locked ? ' locked' : '')} onClick={() => c.open(m)}>{m.locked ? 'Kilitli' : m.score ? 'Düzenle' : 'Skor gir'}</button>}
       </div>
     </div>
   );

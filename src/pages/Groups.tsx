@@ -6,7 +6,7 @@ import { MAX_GROUP, MIN_GROUP, groupOptions, letter, snakeGroup } from '../lib/g
 import type { Model } from '../lib/model';
 import type { Bundle } from '../lib/types';
 import { nameOf } from '../components/match';
-import TournamentDate from '../components/TournamentDate';
+import Details from '../components/Details';
 import { Alert } from '../components/ui';
 
 export default function Groups({ b, model, editor, reload }: { b: Bundle; model: Model; editor: boolean; reload: () => Promise<void> }) {
@@ -24,7 +24,7 @@ export default function Groups({ b, model, editor, reload }: { b: Bundle; model:
   const options = groupOptions(model.seeds.length);
   return (
     <>
-      <div className="title"><h1>{editor && can ? 'Grupları düzenle' : 'Gruplar'}</h1><p className="muted">{t.name}, <TournamentDate t={t} editor={editor} onSaved={reload} /></p><p className="muted lead">{can ? 'Oyuncular puan sırasına göre S düzeninde dağıtıldı. Listeden seçerek ya da sürükleyerek grup değiştirebilirsiniz.' : b.scores.length ? 'Skor girildikten sonra gruplar değiştirilemez.' : ''}</p>
+      <div className="title"><h1>{editor && can ? 'Grupları düzenle' : 'Gruplar'}</h1><Details t={t} groups={model.groups.length} players={model.seeds.length} editor={editor} onSaved={reload} name /><p className="muted lead">{can ? 'Oyuncular puan sırasına göre S düzeninde dağıtıldı. Listeden seçerek ya da sürükleyerek grup değiştirebilirsiniz.' : b.scores.length ? 'Skor girildikten sonra gruplar değiştirilemez.' : ''}</p>
         {can && <div className="row"><select aria-label="Grup sayısını değiştir" className="auto" disabled={a.busy || !options.length} value="" onChange={(e) => reset(+e.target.value)}><option value="">Grup sayısını değiştir</option>{options.map((o) => <option key={o.count} value={o.count}>{o.count} grup ({o.sizes.join(' + ')})</option>)}</select>
           <button className="secondary" disabled={a.busy || count < 1} onClick={() => reset()}>Puana göre yeniden dağıt</button></div>}</div>
       <Alert>{a.error}</Alert>{model.problem && <Alert>{model.problem}</Alert>}

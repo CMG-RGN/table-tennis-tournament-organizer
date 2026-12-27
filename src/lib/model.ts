@@ -96,7 +96,7 @@ export function buildModel({ tournament: t, entries, scores, players, ratings }:
         const next = rounds[r + 1]?.[Math.floor(i / 2)];
         if (next?.score || (third?.score && r === rounds.length - 2)) m.locked ??= 'Bu skor değiştirilemez. Bu maçın sonucuna bağlı sonraki maç oynandı.';
       }));
-      return { stage, rounds, names, third, canThird, thirdLocked: !!finished || byKey.has(`${stage}:${THIRD}:0`), ranking: rankBracket(rounds, names, third) };
+      return { stage, rounds, names, third, canThird, thirdLocked: !!finished || byKey.has(`${stage}:${THIRD}:0`), ranking: rankBracket(rounds, names, finished && !third?.score ? null : third) };
     };
     model.main = build('main', [1, 2]);
     model.cons = build('consolation', [3, 4, 5]);
@@ -118,6 +118,8 @@ export function buildModel({ tournament: t, entries, scores, players, ratings }:
   model.grid = allocateTables({ matches: model.matches, groups: model.groups.map((g) => g.matches), ko: knockout, tables: t.tables },
     model.matches.filter((m) => m.score).sort((a, b) => Date.parse(ended(a)) - Date.parse(ended(b)) || ended(a).localeCompare(ended(b))));
   model.groups.forEach((g) => { g.table = g.matches.find((m) => !m.planned)?.table ?? null; });
+  // Matches that were never played do not belong to a table once the tournament is over.
+  if (finished) model.grid = model.grid.map((r) => r.map((m) => (m?.score ? m : null))).filter((r) => r.some(Boolean));
   if (t.status !== 'active' || model.problem) model.matches.forEach((m) => { m.live = false; m.next = false; });
   model.live = Array.from({ length: t.tables }, (_, table) => model.matches.find((m) => m.live && m.table === table) ?? null);
   return model;

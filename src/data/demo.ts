@@ -1,11 +1,12 @@
 import type { Entry, Id, Player, RatingChange, Score, Tournament } from '../lib/types';
-import { today } from '../lib/dates';
+import { today, tomorrow } from '../lib/dates';
+import { foldHistory } from '../lib/history';
 import { START_RATING, exchange, lossFor } from '../lib/rating';
 import type { Store } from './store';
 
 /** For trying the site without Supabase: everything lives in this browser's storage. */
 interface Data { players: Player[]; tournaments: Tournament[]; entries: Entry[]; scores: Score[]; history: RatingChange[] }
-const KEY = 'table-tennis-demo-v5';
+const KEY = 'table-tennis-demo-v6';
 const names: [string, number][] = [['Kerem Doğan', 1810], ['Ece Polat', 1765], ['Emre Yılmaz', 1740], ['Mert Şahin', 1702], ['Zeynep Arslan', 1655], ['Selin Kaya', 1610], ['Barış Güneş', 1574], ['Elif Koç', 1530], ['Hakan Yıldız', 1512], ['Onur Kılıç', 1488], ['Tolga Acar', 1450], ['Burak Demir', 1406], ['Can Öztürk', 1362], ['Derya Şen', 1340], ['Deniz Aydın', 1295], ['Ayşe Çelik', 1220]];
 
 export function demoStore(): Store {
@@ -37,6 +38,17 @@ export function demoStore(): Store {
     record(d, { ...row, player_id: w.id, change: gain, opponent_id: l.id, won: true }); record(d, { ...row, player_id: l.id, change: -loss, opponent_id: w.id, won: false });
     w.rating += gain; l.rating -= loss; w.matches++; l.matches++; w.wins++;
   };
+  /** Same as lock_past() + fold_history() in the database. Returns the tournaments whose changes were deleted. */
+  const fold = (d: Data, ids: Id[], before: string) => {
+    if (before > tomorrow()) throw new Error('En geç yarının tarihi seçilebilir.');
+    const past = new Set(d.tournaments.filter((t) => t.status === 'finished' && t.played_on < before).map((t) => t.id));
+    ids.forEach((id) => {
+      const { gone, kept } = foldHistory(d.history.filter((h) => h.player_id === id), before, today(), (t) => past.has(t)), p = player(d, id);
+      p.matches -= gone.filter((h) => h.kind === 'match').length; p.wins -= gone.filter((h) => h.won).length;
+      d.history = [...d.history.filter((h) => h.player_id !== id), ...kept];
+    });
+    return past;
+  };
   return {
     demo: true,
     players: async () => load().players.sort((a, b) => b.rating - a.rating),
@@ -51,7 +63,7 @@ export function demoStore(): Store {
     },
     async createTournament(t, entries) {
       const id = uid();
-      save((d) => { d.tournaments.push({ ...t, id, tie_rule: 2, created_at: new Date().toISOString(), finished_at: null }); d.entries.push(...entries.map((e) => ({ ...e, tournament_id: id }))); });
+      save((d) => { d.tournaments.push({ ...t, id, tie_rule: 2, rated: true, ended_early: false, created_at: new Date().toISOString(), finished_at: null }); d.entries.push(...entries.map((e) => ({ ...e, tournament_id: id }))); });
       return id;
     },
     async updateTournament(id, patch) {
@@ -74,14 +86,29 @@ export function demoStore(): Store {
       }));
     },
     async deleteScore(id, k) { save((d) => { undo(d, id, k); d.scores = d.scores.filter((x) => !(x.tournament_id === id && x.match_key === k)); }); },
-    async finish(id) {
+    async finish(id, scores, keep) {
       save((d) => {
         const t = tournament(d, id);
         if (t.played_on > today()) throw new Error('Turnuva tarihi ileri bir gün. Bitirmeden önce tarihi düzeltin.');
-        Object.assign(t, { status: 'finished', finished_at: new Date().toISOString() });
+        if (keep === false) undo(d, id);
+        Object.assign(t, { status: 'finished', finished_at: new Date().toISOString(), rated: keep !== false, ended_early: keep !== undefined && scores.length > 0 });
       });
     },
-    async reopen(id) { save((d) => { Object.assign(tournament(d, id), { status: 'active', finished_at: null }); }); },
+    async reopen(id) {
+      save((d) => {
+        const t = tournament(d, id), scores = d.scores.filter((s) => s.tournament_id === id);
+        if (!t.rated) scores.sort((a, b) => a.created_at!.localeCompare(b.created_at!)).forEach((s) => rate(d, s));
+        else if (d.history.filter((h) => h.tournament_id === id).length < scores.length * 2) throw new Error('Bu turnuvanın puan geçmişi silindiği için yeniden açılamaz.');
+        Object.assign(t, { status: 'active', finished_at: null, rated: true, ended_early: false });
+      });
+    },
+    async deletePlayerHistory(id, before) { save((d) => { fold(d, [id], before); }); },
+    async deleteAllHistory(before) {
+      save((d) => {
+        const past = fold(d, d.players.map((p) => p.id), before);
+        d.tournaments = d.tournaments.filter((t) => !past.has(t.id)); d.entries = d.entries.filter((e) => !past.has(e.tournament_id)); d.scores = d.scores.filter((s) => !past.has(s.tournament_id));
+      });
+    },
     subscribe(cb) { subs.add(cb); window.addEventListener('storage', cb); return () => { subs.delete(cb); window.removeEventListener('storage', cb); }; },
     onUser(cb) { cb({ email: 'demo', editor: true, admin: true }); return () => {}; },
     async signIn() {}, async signOut() {},

@@ -4,7 +4,7 @@ import { useAction } from '../hooks';
 import type { Model } from '../lib/model';
 import type { Bundle } from '../lib/types';
 import { nameOf } from '../components/match';
-import TournamentDate from '../components/TournamentDate';
+import Details from '../components/Details';
 import { Alert } from '../components/ui';
 
 /** Round robin: add and remove players until the first score is entered. */
@@ -15,7 +15,7 @@ export default function Participants({ b, model, editor, reload }: { b: Bundle; 
   const outside = b.players.filter((p) => !model.seedOf.has(p.id)).sort((x, y) => x.name.localeCompare(y.name, 'tr'));
   return (
     <>
-      <h1>Oyuncuları düzenle</h1><p className="muted">{t.name}, <TournamentDate t={t} editor={editor} onSaved={reload} /></p><p className="muted lead">{can ? 'İlk skor girilene kadar oyuncu ekleyip çıkarabilirsiniz.' : 'Skor girildikten sonra oyuncular değiştirilemez.'}</p>
+      <h1>Oyuncuları düzenle</h1><Details t={t} groups={model.groups.length} players={model.seeds.length} editor={editor} onSaved={reload} name /><p className="muted lead">{can ? 'İlk skor girilene kadar oyuncu ekleyip çıkarabilirsiniz.' : 'Skor girildikten sonra oyuncular değiştirilemez.'}</p>
       <Alert>{a.error}</Alert>
       <section className="card" style={{ maxWidth: 560 }}>
         <ol className="ranked">{model.seeds.map((e, i) => { const name = nameOf(model, e.player_id); return (

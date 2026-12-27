@@ -5,7 +5,7 @@ import { supabaseStore } from './supabase';
 
 export type NewTournament = Pick<Tournament, 'name' | 'type' | 'tables' | 'third_place' | 'third_place_cons' | 'status' | 'played_on'>;
 export type NewEntry = Pick<Entry, 'player_id' | 'rating_seed' | 'group_no'>;
-/** editor: may change data. admin: may also set ratings by hand. */
+/** editor: may change data. admin: may also set ratings by hand and delete history. */
 export interface User { email: string; editor: boolean; admin: boolean }
 
 export interface Store {
@@ -26,8 +26,13 @@ export interface Store {
   /** All of them are saved, or none. */
   saveScores(s: Score[]): Promise<void>;
   deleteScore(id: Id, key: string): Promise<void>;
-  finish(id: Id, scores: Score[]): Promise<void>;
+  /** keep is needed only when matches are missing: do the rating changes of the played matches stay? */
+  finish(id: Id, scores: Score[], keep?: boolean): Promise<void>;
   reopen(id: Id): Promise<void>;
+  /** Admins only. Current ratings stay as they are; see foldHistory(). */
+  deletePlayerHistory(player: Id, before: string): Promise<void>;
+  /** Admins only. Also deletes the finished tournaments before the date. */
+  deleteAllHistory(before: string): Promise<void>;
   subscribe(onChange: () => void): () => void;
   onUser(cb: (u: User | null) => void): () => void;
   signIn(email: string, password: string): Promise<void>;

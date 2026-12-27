@@ -35,8 +35,9 @@ details.card { display: block; padding: 0 20px; } details.card[open] { padding-b
 
 /* Buttons and fields */
 .primary, .secondary { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 20px; border-radius: 10px; font-weight: 650; text-decoration: none; border: 1px solid var(--table); }
-.primary { background: var(--table); color: #fff; } .primary:hover:not(:disabled) { background: var(--table-dark); } .primary.red { background: var(--danger); border-color: var(--danger); } .secondary { background: #fff; color: var(--table); }
+.primary { background: var(--table); color: #fff; } .primary:hover:not(:disabled) { background: var(--table-dark); } .primary.red { background: var(--danger); border-color: var(--danger); } .secondary { background: #fff; color: var(--table); } .secondary.danger { color: var(--danger); border-color: var(--danger); }
 .link { background: none; border: 0; padding: 8px 0; color: var(--table); font-weight: 650; text-decoration: none; } .link.danger { color: var(--danger); } .link.locked { color: var(--muted); }
+.between > .link { min-height: 44px; }
 .x { background: none; border: 0; width: 44px; height: 44px; font-size: 22px; line-height: 1; color: var(--muted); flex: none; border-radius: 8px; }
 label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; min-width: 0; }
 input:not([type=checkbox], [type=radio]), select { width: 100%; min-width: 0; min-height: 48px; padding: 9px 13px; font-weight: 400; background: #fff; border: 1px solid var(--edge); border-radius: 10px; -webkit-appearance: none; appearance: none; }
@@ -62,7 +63,7 @@ tr.hl > * { background: var(--tint); } .ranking tbody tr { position: relative; }
 .status { flex: none; font-weight: 600; color: var(--muted); font-size: 15px; } .status.active { color: var(--live); }
 
 /* Tournament page */
-.title { display: flex; flex-direction: column; gap: 4px; } .title .link { padding: 6px; } .tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.title { display: flex; flex-direction: column; gap: 4px; } .details { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; } .details > div { display: flex; gap: 12px; } .details dt { flex: none; width: 76px; color: var(--muted); } .details dd { font-weight: 600; min-width: 0; overflow-wrap: anywhere; } .details .link { padding: 0 6px; } .tools { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .tools > * { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; background: #fff; border: 1px solid var(--line); border-radius: 10px; font-weight: 600; color: var(--ink); text-decoration: none; } .title .row { margin-top: 8px; }
 .progress { display: flex; align-items: center; gap: 12px; margin-top: 10px; font-weight: 600; font-size: 15px; } progress { flex: 1; max-width: 420px; height: 8px; border: 0; border-radius: 4px; overflow: hidden; background: #dde4ee; appearance: none; } progress::-webkit-progress-bar { background: #dde4ee; } progress::-webkit-progress-value { background: var(--table); } progress::-moz-progress-bar { background: var(--table); }
 .tabs { display: flex; gap: 24px; border-bottom: 1px solid var(--line); } .tabs a { padding: 12px 0; margin-bottom: -1px; color: var(--muted); font-weight: 600; text-decoration: none; border-bottom: 3px solid transparent; } .tabs a.active { color: var(--ink); border-color: var(--table); }

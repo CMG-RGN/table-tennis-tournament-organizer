@@ -76,11 +76,13 @@ export function supabaseStore(url: string, key: string): Store {
     async removeEntry(id, player) { touched(await db.from('entries').delete().eq('tournament_id', id).eq('player_id', player).select('player_id')); },
     async saveScores(s) { touched(await db.from('scores').upsert(s, { onConflict: 'tournament_id,match_key' }).select('match_key')); },
     async deleteScore(id, k) { touched(await db.from('scores').delete().eq('tournament_id', id).eq('match_key', k).select('match_key')); },
-    async finish(id, scores) {
+    async finish(id, scores, keep) {
       const latest = scores.map((s) => s.updated_at!).sort((a, b) => Date.parse(a) - Date.parse(b) || (a < b ? -1 : 1)).at(-1);
-      check((await db.rpc('finish_tournament', { p_id: id, p_count: scores.length, p_latest: latest })).error);
+      check((await db.rpc('finish_tournament', { p_id: id, p_count: scores.length, p_latest: latest, p_keep: keep ?? null })).error); notify();
     },
-    async reopen(id) { check((await db.rpc('reopen_tournament', { p_id: id })).error); },
+    async reopen(id) { check((await db.rpc('reopen_tournament', { p_id: id })).error); notify(); },
+    async deletePlayerHistory(player, before) { check((await db.rpc('delete_player_history', { p_player: player, p_before: before })).error); notify(); },
+    async deleteAllHistory(before) { check((await db.rpc('delete_all_history', { p_before: before })).error); notify(); },
     subscribe(cb) {
       let live = false;
       listeners.add(cb);

@@ -10,6 +10,8 @@ export interface Tournament {
   third_place_cons: boolean;           // 3rd place match in the consolation bracket
   tie_rule: number;                    // ties of 3+: 2 = set difference, 1 = sets won (old tournaments)
   played_on: string;                   // YYYY-MM-DD
+  rated: boolean;                      // false: ended early and its rating changes were taken back
+  ended_early: boolean;                // finished before all matches were played
   status: Status; created_at: string; finished_at: string | null;
 }
 export interface Entry {

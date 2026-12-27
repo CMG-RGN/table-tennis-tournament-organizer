@@ -53,15 +53,24 @@ export function Withdraw({ c: { t, model }, onClose, onSaved }: Props) {
   );
 }
 
-/** Locks or unlocks all scores. Ratings are not affected; they already follow every match. */
-export function FinishDialog({ c: { t }, b, onClose, onSaved }: Props & { b: Bundle }) {
-  const a = useAction(), finishing = t.status === 'active';
-  const run = async () => { if (await a.run(async () => { await (finishing ? store.finish(t.id, b.scores) : store.reopen(t.id)); await onSaved(); })) onClose(); };
+/** Locks or unlocks all scores. Ratings already follow every match; they are taken back only if the tournament ends early and the user wants that. */
+export function FinishDialog({ c: { t, model }, b, onClose, onSaved }: Props & { b: Bundle }) {
+  const finishing = t.status === 'active', early = finishing && !model.allDone;
+  const [keep, setKeep] = useState<boolean | undefined>();
+  const a = useAction();
+  const run = async () => { if (await a.run(async () => { await (finishing ? store.finish(t.id, b.scores, early ? keep : undefined) : store.reopen(t.id)); await onSaved(); })) onClose(); };
+  const choice = (value: boolean, title: string, text: string) => (
+    <label className={'choice' + (keep === value ? ' on' : '')}><input type="radio" name="keep" checked={keep === value} onChange={() => setKeep(value)} /><span><b>{title}</b>{text}</span></label>);
   return (
-    <Dialog title={finishing ? 'Turnuva bitirilsin mi?' : 'Turnuva yeniden açılsın mı?'} onClose={onClose}>
-      <p>{finishing ? 'Skorlar kilitlenir ve turnuva tamamlananlar arasına taşınır.' : 'Skorlar yeniden düzenlenebilir. Değişen maçların puanları da güncellenir.'}</p>
+    <Dialog title={early ? 'Turnuva erken bitirilsin mi?' : finishing ? 'Turnuva bitirilsin mi?' : 'Turnuva yeniden açılsın mı?'} onClose={onClose}>
+      {early ? <>
+        <p>{model.total} maçtan {model.played} tanesi oynandı. Kalan {model.total - model.played} maç oynanmamış sayılır ve skorlar kilitlenir.</p>
+        <fieldset><legend>Bu turnuvanın puanları ne olsun?</legend>
+          {choice(true, 'Şimdiye kadarki puanlar kalsın', 'Oynanan maçların puan değişiklikleri geçerli olur.')}
+          {choice(false, 'Bu turnuvanın bütün puanları silinsin', 'Oyuncuların bu turnuvada kazandığı ve kaybettiği puanlar geri alınır. Skorlar bilgi için kalır.')}</fieldset></>
+        : <p>{finishing ? 'Skorlar kilitlenir ve turnuva tamamlananlar arasına taşınır.' : t.rated ? 'Skorlar yeniden düzenlenebilir. Değişen maçların puanları da güncellenir.' : 'Skorlar yeniden düzenlenebilir. Silinen puanlar, oyuncuların şimdiki puanlarına göre yeniden hesaplanır.'}</p>}
       <Alert>{a.error}</Alert>
-      <div className="between"><button className="link" onClick={onClose}>Vazgeç</button><button className="primary" disabled={a.busy} onClick={run}>{finishing ? 'Bitir' : 'Yeniden aç'}</button></div>
+      <div className="between"><button className="link" onClick={onClose}>Vazgeç</button><button className="primary" disabled={a.busy || (early && keep === undefined)} onClick={run}>{finishing ? 'Bitir' : 'Yeniden aç'}</button></div>
     </Dialog>
   );
 }

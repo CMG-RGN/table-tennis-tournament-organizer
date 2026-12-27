@@ -3,7 +3,7 @@ import { Link, NavLink, Navigate, useParams } from 'react-router-dom';
 import { Bracket } from '../components/Bracket';
 import Courts from '../components/Court';
 import { MatchBox, ScoreDialog, nameOf, type Ctx } from '../components/match';
-import TournamentDate from '../components/TournamentDate';
+import Details from '../components/Details';
 import { Alert, Loading, Segments, signed } from '../components/ui';
 import { store } from '../data/store';
 import { useAction, useLive, useNarrow, useUser } from '../hooks';
@@ -34,18 +34,19 @@ export default function TournamentPage() {
     <>
       <div className="title">
         <h1>{t.name}</h1>
-        <p className="muted"><TournamentDate t={t} editor={editor} onSaved={reload} /></p>
-        <p className="muted">{t.type === 'groups' ? `${model.groups.length} grup` : 'Herkes herkesle'}, {model.seeds.length} oyuncu, {t.tables} masa</p>
+        <Details t={t} groups={model.groups.length} players={model.seeds.length} editor={editor} onSaved={reload} />
         {editor && <div className="tools">
           {t.status === 'active' && <>
             {!model.played && <Link to={people}>{t.type === 'groups' ? 'Grupları düzenle' : 'Oyuncuları düzenle'}</Link>}
             <button onClick={() => setTool('settings')}>Ayarlar</button>
-            {c.canEdit && !model.allDone && <button onClick={() => setTool('withdraw')}>Oyuncu çekildi</button>}</>}
+            {c.canEdit && !model.allDone && <button onClick={() => setTool('withdraw')}>Oyuncu çekildi</button>}
+            {c.canEdit && model.played > 0 && !model.allDone && <button onClick={() => setTool('finish')}>Erken bitir</button>}</>}
           {t.status === 'finished' && <button onClick={() => setTool('finish')}>Turnuvayı yeniden aç</button>}</div>}
-        <div className="progress"><progress max={model.total} value={model.played} aria-label="Oynanan maçlar" /><span>{t.status === 'finished' ? 'Tamamlandı' : `${model.played} / ${model.total} maç`}</span></div>
+        <div className="progress"><progress max={model.total} value={model.played} aria-label="Oynanan maçlar" /><span>{t.status === 'finished' && !t.ended_early ? 'Tamamlandı' : `${model.played} / ${model.total} maç`}</span></div>
       </div>
       <nav className="tabs" aria-label="Turnuva"><NavLink to={`/turnuva/${id}/yapi`}>Maçlar</NavLink><NavLink to={`/turnuva/${id}/masalar`}>Masalar</NavLink><NavLink to={`/turnuva/${id}/sonuclar`}>Sonuçlar</NavLink></nav>
       <Alert>{error && `Güncel skorlar alınamadı: ${error}`}</Alert>
+      {t.ended_early && <p className="note"><b>Bu turnuva erken bitirildi.</b> {model.total - model.played > 0 && `${model.total - model.played} maç oynanmadı. `}{t.rated ? 'Oynanan maçların puanları geçerli.' : 'Bu turnuvanın puanları silindi, skorlar yalnızca bilgi için duruyor.'}</p>}
       {model.problem && <Alert>{model.problem} {editor && <Link to={people}>Düzelt</Link>}</Alert>}
       {c.canEdit && t.status === 'active' && model.allDone && <div className="finish"><p><b>Tüm maçlar oynandı.</b> {t.played_on > today() ? 'Turnuva tarihi ileri bir gün; bitirmeden önce tarihi düzeltin.' : 'Skorları kilitlemek için turnuvayı bitirin.'}</p>
         <button className="primary" onClick={() => setTool('finish')}>Turnuvayı bitir</button></div>}
@@ -88,13 +89,13 @@ function Stages({ c, reload }: { c: Ctx; reload: () => Promise<void> }) {
       <Segments label="Aşama" value={view} options={[['group', 'Gruplar'], ['main', 'Ana tablo'], ['consolation', 'Teselli']]} onChange={setView} />
       {view === 'group' ? <>
         <div className="groups">{model.groups.map((g) => (
-          <section key={g.no} className="card"><div className="between"><h2>{g.name}</h2><span className="muted">{g.done ? 'Tamamlandı' : g.table === null ? 'Masa bekliyor' : `Masa ${g.table + 1}`}</span></div>
-            <StandingTable rows={g.rows} model={model} top={g.rows.some((r) => r.played) ? 2 : 0} />
+          <section key={g.no} className="card"><div className="between"><h2>{g.name}</h2><span className="muted">{g.done ? 'Tamamlandı' : t.status === 'finished' ? 'Tamamlanmadı' : g.table === null ? 'Masa bekliyor' : `Masa ${g.table + 1}`}</span></div>
+            <StandingTable rows={g.rows} model={model} top={g.done || (t.status === 'active' && g.rows.some((r) => r.played)) ? 2 : 0} />
             <div className="two">{g.matches.map((m, i) => <MatchBox key={m.key} m={m} c={c} meta={`${i + 1}. maç`} />)}</div>
             {g.done && <TieNotes ties={g.ties} model={model} />}</section>))}</div>
         <p className="muted">O: oynadığı maç, G: galibiyet, M: mağlubiyet. Mavi satırlar ana tabloya, diğerleri teselli tablosuna gider.</p>
       </> : b && <section className="card" key={view}>
-        <p className="muted">{view === 'main' ? 'Gruplarını 1. ve 2. bitirenler.' : 'Gruplarını 3., 4. ve 5. bitirenler.'} {groupsDone ? 'Sonraki turu oynanmış maçların skoru kilitlenir.' : 'Oyuncular grup maçları bitince yerleşir.'}</p>
+        <p className="muted">{view === 'main' ? 'Gruplarını 1. ve 2. bitirenler.' : 'Gruplarını 3., 4. ve 5. bitirenler.'} {groupsDone ? 'Sonraki turu oynanmış maçların skoru kilitlenir.' : t.status === 'finished' ? 'Grup maçları bitmediği için oynanmadı.' : 'Oyuncular grup maçları bitince yerleşir.'}</p>
         <label className="check"><input type="checkbox" checked={b.canThird && third} disabled={!c.canEdit || a.busy || b.thirdLocked || !b.canThird} onChange={() => a.run(async () => { await store.updateTournament(t.id, { [field]: !third }); await reload(); })} /><span><b>3.’lük maçı oynansın</b>{!b.canThird ? 'Bu tabloda 3.’lük maçı için yeterli oyuncu yok.' : b.thirdLocked && t.status !== 'finished' ? 'Maç oynandı. Değiştirmek için önce 3.’lük maçının skorunu silin.' : third ? '3. ve 4. sırayı bu maç belirler.' : 'Kapalıyken şampiyona yenilen 3., ikinciye yenilen 4. olur.'}</span></label>
         <Alert>{a.error}</Alert>
         <Bracket b={b} c={c} /></section>}
@@ -148,9 +149,9 @@ function Tables({ c }: { c: Ctx }) {
 function Results({ c, b }: { c: Ctx; b: Bundle }) {
   const { model, t } = c;
   const winner = (label: string, id: string | null | undefined) => id && <div className="winner"><span>{label}</span><b>{nameOf(model, id)}</b></div>;
-  const ranking = (title: string, x: Model['main']) => x && <section><h2>{title}</h2>{!x.ranking ? <p className="card muted">Sıralama, son maç oynanınca belli olur.</p> : <>
+  const ranking = (title: string, x: Model['main']) => x && <section><h2>{title}</h2>{!x.ranking ? <p className="card muted">{t.status === 'finished' ? 'Final oynanmadığı için sıralama yok.' : 'Sıralama, son maç oynanınca belli olur.'}</p> : <>
     <table className="ranking"><thead><tr><th>Sıra</th><th>Oyuncu</th><th>Ulaştığı tur</th><th className="wide">Yenildiği oyuncu</th></tr></thead><tbody>{x.ranking.map((r) => <tr key={r.id} className={r.rank === 1 ? 'hl' : ''}><td>{r.rank}</td><th scope="row">{nameOf(model, r.id)}</th><td>{r.reached}</td><td className="wide">{nameOf(model, r.lostTo)}</td></tr>)}</tbody></table>
-    <p className="muted">{x.third ? '3. ve 4. sırayı 3.’lük maçı belirledi.' : x.rounds.length > 1 && 'Şampiyona yenilen 3., ikinciye yenilen 4. olur.'}</p></>}</section>;
+    <p className="muted">{x.third?.score ? '3. ve 4. sırayı 3.’lük maçı belirledi.' : x.rounds.length > 1 && 'Şampiyona yenilen 3., ikinciye yenilen 4. olur.'}</p></>}</section>;
   const change = new Map<string, number>();
   b.ratings.forEach((r) => change.set(r.player_id, (change.get(r.player_id) ?? 0) + r.change));
   const rated = b.entries.filter((e) => change.has(e.player_id)).sort((x, y) => change.get(y.player_id)! - change.get(x.player_id)!);
@@ -161,7 +162,8 @@ function Results({ c, b }: { c: Ctx; b: Bundle }) {
         <StandingTable rows={model.rows} model={model} top={model.allDone ? 1 : 0} />{model.allDone && <TieNotes ties={model.ties} model={model} />}</>
         : <>{(model.main?.ranking || model.cons?.ranking) && <div className="winners">{winner('Şampiyon', model.main?.ranking?.[0].id)}{winner('Teselli şampiyonu', model.cons?.ranking?.[0].id)}</div>}
           <div className="groups">{ranking('Ana tablo', model.main)}{ranking('Teselli', model.cons)}</div>
-          <p className="muted">Aynı turda elenenler, kendilerini yenen oyuncunun sırasına göre dizilir.</p></>}
+          {t.ended_early && !model.main?.ranking && <><h2 className="gap">Grup sıralamaları</h2><div className="groups">{model.groups.map((g) => <section key={g.no}><h3>{g.name}</h3><StandingTable rows={g.rows} model={model} top={g.done ? 2 : 0} /></section>)}</div></>}
+          {(model.main?.ranking || model.cons?.ranking || !t.ended_early) && <p className="muted">Aynı turda elenenler, kendilerini yenen oyuncunun sırasına göre dizilir.</p>}</>}
       {rated.length > 0 && <section><h2 className="gap">Puan değişimleri</h2>
         <table className="ranking"><thead><tr><th>Oyuncu</th><th className="r wide">Turnuva başında</th><th className="r">Değişim</th><th className="r">Güncel puan</th></tr></thead>
           <tbody>{rated.map((e) => { const d = change.get(e.player_id)!; return <tr key={e.player_id}><th scope="row"><Link className="stretch" to={`/oyuncular/${e.player_id}`}>{nameOf(model, e.player_id)}</Link></th><td className="r wide">{e.rating_seed}</td><td className="r"><span className={'delta' + (d > 0 ? ' up' : '')}>{signed(d)}</span></td><td className="r"><b>{model.player.get(e.player_id)?.rating}</b></td></tr>; })}</tbody></table></section>}

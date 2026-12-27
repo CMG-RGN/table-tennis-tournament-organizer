@@ -2,15 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { exchange, lossFor } from '../src/lib/rating';
 import { groupOptions, snakeGroup } from '../src/lib/groups';
 import { placeSeeds } from '../src/lib/bracket';
-import { toSteps } from '../src/lib/history';
+import { foldHistory, toSteps } from '../src/lib/history';
 import { matches } from '../src/lib/search';
 import { buildModel } from '../src/lib/model';
-import type { Bundle, Match, Score, TType } from '../src/lib/types';
+import type { Bundle, Match, RatingChange, Score, TType } from '../src/lib/types';
 
 function bundle(n: number, type: TType, tables: number, k = 0, third = false, thirdCons = third): Bundle {
   const players = Array.from({ length: n }, (_, i) => ({ id: `p${String(i + 1).padStart(2, '0')}`, name: `O${i + 1}`, rating: 2000 - i * 10, matches: 0, wins: 0 }));
   return {
-    tournament: { id: 't', name: 'T', type, tables, third_place: third, third_place_cons: thirdCons, tie_rule: 2, played_on: '2026-12-27', status: 'active', created_at: '', finished_at: null },
+    tournament: { id: 't', name: 'T', type, tables, third_place: third, third_place_cons: thirdCons, tie_rule: 2, played_on: '2026-12-27', rated: true, ended_early: false, status: 'active', created_at: '', finished_at: null },
     players, scores: [], ratings: [],
     entries: players.map((p, i) => ({ tournament_id: 't', player_id: p.id, rating_seed: p.rating, group_no: type === 'groups' ? snakeGroup(i, k) : null })),
   };
@@ -205,4 +205,35 @@ describe('rating history', () => {
 it('player search ignores case and Turkish letters', () => {
   expect(matches('İpek Işık', 'ipek isik')).toBe(true); expect(matches('Ayşe Çelik', 'CELIK')).toBe(true); expect(matches('Aydin', 'aydın')).toBe(true);
   expect(matches('Oğuz Kaya', 'kaya oguz')).toBe(true); expect(matches('Mert', '')).toBe(true); expect(matches('Mert', 'emre')).toBe(false);
+});
+
+describe('ending early', () => {
+  const end = (b: Bundle) => { Object.assign(b.tournament, { status: 'finished', ended_early: true }); return buildModel(b); };
+  it('group stage: no bracket ranking, unplayed matches are on no table', () => {
+    const b = bundle(8, 'groups', 2, 2); buildModel(b).matches.filter((m) => m.live).forEach((m) => enter(b, m, 3, 0));
+    const m = end(b);
+    expect([m.played, m.allDone, m.main!.ranking, m.cons!.ranking]).toEqual([2, false, null, null]);
+    expect(m.grid).toHaveLength(1); expect(m.grid.flat().every((x) => x?.score)).toBe(true); expect(m.live).toEqual([null, null]);
+  });
+  it('a missing 3rd place match does not hide the ranking of a played final', () => {
+    const b = bundle(8, 'groups', 2, 2, true);
+    for (;;) { const m = buildModel(b).matches.find((x) => !x.score && x.p1 && x.p2 && x.round !== 90); if (!m) break; enter(b, m, 3, 1); }
+    expect(buildModel(b).main!.ranking).toBeNull();
+    const m = end(b); expect(m.main!.ranking!.map((r) => r.rank)).toEqual([1, 2, 3, 4]); expect(m.main!.ranking![2].lostTo).toBe(m.main!.ranking![0].id);
+  });
+});
+
+describe('deleting history', () => {
+  const row = (id: number, kind: RatingChange['kind'], change: number, on_date: string, tournament_id: string | null = null): RatingChange =>
+    ({ id, player_id: 'p', tournament_id, kind, change, on_date, match_key: kind === 'match' ? `k${id}` : null, opponent_id: null, won: kind === 'match' ? change > 0 : null });
+  const all = [row(1, 'start', 1200, '2026-01-01'), row(2, 'match', 8, '2026-02-01', 'a'), row(3, 'match', -5, '2026-02-01', 'open'), row(4, 'manual', 100, '2026-03-01'), row(5, 'match', 20, '2026-04-01', 'b')];
+  it('keeps the rating, moves the start, leaves open tournaments alone', () => {
+    const r = foldHistory(all, '2026-03-02', '2026-12-27', (t) => t === 'a');
+    expect(r.gone.map((x) => x.id)).toEqual([2, 4]); expect(r.kept[0]).toMatchObject({ kind: 'start', change: 1308, on_date: '2026-03-02' }); expect(r.start).toBe(1308);
+    expect(toSteps(r.kept).steps.at(-1)!.rating).toBe(toSteps(all).steps.at(-1)!.rating);
+  });
+  it('the chosen day itself stays, and the start is never in the future', () => {
+    expect(foldHistory(all, '2026-03-01', '2026-12-27', () => false).gone).toEqual([]);
+    expect(foldHistory(all, '2026-12-28', '2026-12-27', () => true).kept).toEqual([{ ...all[0], change: 1323, on_date: '2026-12-27' }]);
+  });
 });
